@@ -74,7 +74,7 @@ def default_data() -> dict[str, Any]:
             "lighting": {"enabled": False, "host": "127.0.0.1", "port": 7348, "password": ""},
             "ndi": {"enabled": False, "runtime_directory": ""},
             "intercom": {"enabled": False, "hosted": True, "url": "", "api_key": "", "api_secret": "", "party_lines": [{"id": "production", "name": "Production"}]},
-            "server": {"port": 8040, "producer_port_enabled": True, "producer_port": 80, "https_enabled": False, "ssl_certfile": "", "ssl_keyfile": ""},
+            "server": {"port": 8040, "producer_port_enabled": True, "mac_startup_enabled": False, "producer_port": 80, "https_enabled": False, "ssl_certfile": "", "ssl_keyfile": ""},
             "position_mic_map": {"Vox 1": "mic-1", "Vox 2": "mic-2"},
             "manual_plan": None,
             "manual_service_time": None,

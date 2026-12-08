@@ -18,7 +18,7 @@ from app.config import load_config
 import uvicorn
 
 from app.main import app, producer_portal_app, run
-from app.macos import install_and_start_launch_agent
+from app.macos import install_and_start_launch_agent, show_dashboard_window
 from app.version import __version__
 
 
@@ -52,7 +52,20 @@ def desktop_log_config(data_file) -> dict:
 def open_churchboard(page: str) -> None:
     config = load_config()
     path = "/" + str(page or "admin").lstrip("/")
-    webbrowser.open(f"{config.scheme}://127.0.0.1:{config.port}{path}")
+    base = f"{config.scheme}://127.0.0.1:{config.port}"
+    if sys.platform == "darwin" and getattr(sys, "frozen", False) and page == "desktop":
+        try:
+            data = json.loads(config.data_file.read_text())
+            settings = data["settings"].get("server") or {}
+            slug = str(settings.get("mac_startup_board") or "").strip()
+            if settings.get("mac_startup_enabled") is True and slug and any(board.get("slug") == slug for board in data.get("dashboards", [])):
+                from urllib.parse import quote
+                display = int(settings.get("mac_startup_monitor") or 1)
+                subprocess.Popen([sys.executable, "--dashboard-window", f"{base}/display/{quote(slug, safe='')}", str(display)], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+                return
+        except (OSError, TypeError, ValueError, KeyError):
+            pass
+    webbrowser.open(base + path)
 
 
 def _local_urlopen(url: str, timeout: float):
@@ -249,7 +262,12 @@ if __name__ == "__main__":
         action="store_true",
         help="generate, trust, and configure a local HTTPS certificate on macOS",
     )
+    parser.add_argument("--dashboard-window", nargs=2, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
+    if arguments.dashboard_window and sys.platform == "darwin":
+        url, monitor = arguments.dashboard_window
+        show_dashboard_window(url, int(monitor))
+        raise SystemExit(0)
     if arguments.install_https:
         from app.certificates import install_macos_https
 

@@ -272,6 +272,79 @@ class ApiTests(unittest.TestCase):
             blocked = self.client.put("/api/producer/monitor-mix", json={"data": {"channel": 2, "level_db": -6}})
             self.assertEqual(blocked.status_code, 403)
 
+    def test_monitor_mix_routes_to_mapped_console_and_its_inputs(self):
+        self.client.post("/api/auth/bootstrap", json={
+            "name": "Jordan Lee", "email": "jordan@example.test", "password": "test",
+        })
+        store = self.client.app.state.store
+        data = store.load()
+        data["settings"]["behringer"].update({
+            "enabled": True, "host": "192.0.2.10", "model": "x32",
+            "consoles": [{"id": "ears", "name": "Ears", "host": "192.0.2.11", "port": 2223, "model": "wing"}],
+            "position_buses": [{"position_key": "band::vox", "bus": 3, "console_id": "ears"}],
+            "monitor_channels": [{"number": 1, "label": "FOH"},
+                                 {"number": 9, "label": "Click", "console_id": "ears"}],
+        })
+        store.save(data)
+        runtime = self.client.app.state.runtime
+        runtime.state["people"] = [{"name": "Jordan Lee", "position_keys": ["band::vox"]}]
+        console = MagicMock(configured=True)
+        console.status = AsyncMock(return_value={"connected": True, "strips": []})
+        console.control = AsyncMock()
+        with patch.object(runtime, "behringer_client", return_value=console) as get_console:
+            mix = self.client.get("/api/producer/monitor-mix").json()
+            self.assertEqual(mix["console_name"], "Ears")
+            self.assertEqual([strip["number"] for strip in mix["strips"]], [9])
+            self.assertEqual(get_console.call_args.args[0]["host"], "192.0.2.11")
+            for channel, expected in ((1, 403), (9, 200)):
+                self.assertEqual(self.client.put("/api/producer/monitor-mix", json={
+                    "data": {"channel": channel, "level_db": -6},
+                }).status_code, expected)
+            console.control.assert_awaited_once()
+
+    def test_shared_monitor_mix_follows_person_to_different_input_and_bus(self):
+        self.client.post("/api/auth/bootstrap", json={
+            "name": "Jordan Lee", "email": "jordan@example.test", "password": "test",
+        })
+        store = self.client.app.state.store
+        data = store.load()
+        data["settings"]["behringer"].update({
+            "enabled": True, "host": "192.0.2.10", "model": "x32",
+            "consoles": [{"id": "ears", "name": "Ears", "host": "192.0.2.11", "port": 2223, "model": "wing"}],
+            "position_buses": [{"position_key": "band::vox1", "bus": 3},
+                               {"position_key": "band::vox2", "bus": 7, "console_id": "ears"}],
+            "monitor_sources": [{"id": "lead-vocal", "label": "Lead vocal", "inputs": {"default": 1, "ears": 12}},
+                                {"id": "room", "label": "Room", "inputs": {"default": 5}}],
+        })
+        store.save(data)
+        runtime = self.client.app.state.runtime
+        person = {"name": "Jordan Lee", "position_keys": ["band::vox1"]}
+        runtime.state["people"] = [person]
+        console = MagicMock(configured=True)
+        console.status = AsyncMock(return_value={"connected": True, "strips": []})
+        console.control = AsyncMock()
+        endpoint = "/api/producer/monitor-mix"
+        with patch.object(runtime, "behringer_client", return_value=console) as get_console:
+            first = self.client.get(endpoint).json()
+            for number in (1, 5):
+                self.assertEqual(self.client.put(endpoint, json={
+                    "data": {"channel": number, "level_db": -9, "on": False, "route": first["route"]},
+                }).status_code, 200)
+            self.assertEqual(console.control.await_args.args[0]["target_bus"], 3)
+            person["position_keys"] = ["band::vox2"]
+            current = self.client.get(endpoint).json()
+            self.assertEqual(current["saved_settings"]["levels"], {"12": -9})
+            self.assertEqual(current["saved_settings"]["ons"], {"12": False})
+            self.assertEqual(get_console.call_args.args[0]["host"], "192.0.2.11")
+            self.assertEqual(self.client.put(endpoint, json={
+                "data": {"channel": 1, "level_db": -20, "route": first["route"]},
+            }).status_code, 409)
+            result = self.client.put(endpoint, json={"data": {"use_saved": True, "route": current["route"]}})
+            self.assertEqual(result.json()["applied"], {"12": -9})
+            strip, db, muted = console.control.await_args.args
+            self.assertEqual((strip["number"], strip["target_bus"], db, muted), (12, 7, -9, True))
+            self.assertEqual(console.control.await_count, 3)
+
     def test_producer_account_admin_service_selection_and_passwordless_login(self):
         owner = self.client.post("/api/auth/bootstrap", json={
             "name": "Owner", "email": "owner@example.test", "password": "short",

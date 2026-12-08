@@ -84,3 +84,43 @@ def install_and_start_launch_agent(
             stderr=subprocess.DEVNULL,
         )
     return result.returncode == 0
+
+
+def show_dashboard_window(url: str, monitor: int) -> None:
+    """Open a standalone dashboard on the selected macOS display."""
+    from AppKit import NSWindowCollectionBehaviorFullScreenPrimary
+    from AppKit import NSApplication, NSBackingStoreBuffered, NSScreen, NSWindow
+    from AppKit import NSWindowStyleMaskClosable, NSWindowStyleMaskMiniaturizable
+    from AppKit import NSWindowStyleMaskResizable, NSWindowStyleMaskTitled
+    from Foundation import NSURL, NSURLRequest, NSObject
+    from WebKit import WKWebView
+
+    class DashboardDelegate(NSObject):
+        def applicationShouldTerminateAfterLastWindowClosed_(self, _application):
+            return True
+
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(0)
+    delegate = DashboardDelegate.alloc().init()
+    app.setDelegate_(delegate)
+    # Cocoa lists the primary display first. Sort the rest by arrangement.
+    screens = list(NSScreen.screens())
+    screens[1:] = sorted(screens[1:], key=lambda screen: (screen.frame().origin.x, -screen.frame().origin.y))
+    if not screens:
+        return
+    screen = screens[monitor - 1] if 1 <= monitor <= len(screens) else screens[0]
+    style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+    window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+        screen.visibleFrame(), style, NSBackingStoreBuffered, False, None
+    )
+    window.setReleasedWhenClosed_(False)
+    window.setFrame_display_(screen.visibleFrame(), True)
+    window.setTitle_("ChurchBoard")
+    window.setCollectionBehavior_(NSWindowCollectionBehaviorFullScreenPrimary)
+    view = WKWebView.alloc().initWithFrame_(window.contentView().bounds())
+    window.setContentView_(view)
+    view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(url)))
+    window.makeKeyAndOrderFront_(None)
+    app.activateIgnoringOtherApps_(True)
+    window.toggleFullScreen_(None)
+    app.run()

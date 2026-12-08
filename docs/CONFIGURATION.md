@@ -219,3 +219,7 @@ http://127.0.0.1:8040/display/audio
 Substitute the ChurchBoard computer's IP address on other production-network devices. Use the fullscreen button in the top-right corner or the Raspberry Pi kiosk installer for a dedicated screen. The hamburger menu provides an **Edit** action beside each board. In the editor, **Open display** returns to that board in the same browser tab.
 
 ![WYSIWYG dashboard editor](screenshots/dashboard-editor.jpg)
+
+### Mac startup display
+
+In Core Settings, turn on **Open a board fullscreen at launch** under **Mac startup display**, then choose a board and monitor. This setting defaults to off and remembers your selections when switched off. Opening the Mac app with the setting enabled opens the board in native fullscreen on that display. Monitor 1 is the primary display. Additional displays are numbered left to right in the macOS display arrangement. If a monitor is disconnected, the board opens on the primary display. If the board requires sign-in, sign in from the board window.

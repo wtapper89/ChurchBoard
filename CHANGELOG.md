@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.12
+
+- Recalculate the active Planning Center service for multi-service plans. Ignore stale LIVE timestamps during the selected service and place leading pre-service and countdown items before the scheduled start.
+- Increase the contrast and size of Audio/Visual and Person notes in the Order of Service and let them wrap.
+- Add an optional Mac startup display that opens a selected board fullscreen on a chosen monitor. It defaults to off.
+- Connect multiple mixers and assign each Audio Board fader and personal in-ear bus to its console. X32/M32 and WING support personal sends.
+- Map shared in-ear sources to each console’s input using channel names when available. In Producer, **Use saved settings** recalls the person’s saved levels and mute states on their current mix, including after a position or console change.
+
 ## 2.0.11
 
 - ProPresenter polling limits concurrent presentation requests and tolerates optional endpoint failures. The playlist widget displays the live presentation and its slides when playing directly from the Library.

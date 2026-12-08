@@ -310,3 +310,8 @@ body.moving-widget,body.moving-widget *{cursor:grabbing!important}
 .mic-compact .mic-waveform{height:clamp(32px,13cqh,64px)}
 .mic-micro .mic-waveform{height:clamp(22px,9cqh,36px)}
 .mic-micro .mic-telemetry{gap:1px 4px}
+
+
+/* Production notes need readable values even when the order fits to its tile. */
+.order-main .order-production-note > b{font-size:clamp(.66rem,1.35cqw,.86rem);color:#fff;line-height:1.2}
+.order-main .order-production-note > span{font-size:clamp(.78rem,1.8cqw,1.1rem);font-weight:700;color:#fff;line-height:1.25;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 2px #000}

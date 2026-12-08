@@ -44,3 +44,13 @@ This workflow currently supports Behringer X32, Behringer WING-family, and Midas
 The OSC paths and X32 fader conversion were implemented with reference to Bitfocus Companion's open-source [Behringer X32 module](https://github.com/bitfocus/companion-module-behringer-x32) and [Behringer WING module](https://github.com/bitfocus/companion-module-behringer-wing), both published under the MIT License. Companion code is not bundled into ChurchBoard; ChurchBoard contains its own small OSC client. Behringer, X32, WING, and Midas are trademarks of their respective owners, and ChurchBoard is not affiliated with or endorsed by them.
 
 Additional console families (Avantis, dLive, SQ and Yamaha CL/QL/TF) are available in the same module. See [Audio consoles](CONSOLE_INTEGRATIONS.md) for ports and supported controls.
+
+### Multiple audio consoles
+
+In **Audio consoles**, name the primary console, then add and save other mixers under **Additional audio consoles**. In an Audio Board fader widget, choose the console for each strip.
+
+For personal mixes, pair each Planning Center position with its console and bus. Under **Shared in-ear sources**, name each source once and select its input on each console. For example, **Lead Vocal** can be input 1 on FOH and input 12 on Monitors. If a console does not carry the source, leave that input unconnected. Online consoles supply their input names for the dropdowns. Input numbers are available when the console is offline.
+
+Producer remembers each person's levels, on/off states, and channel order by shared source. After a rotation to a different position or console, open the new mix and choose **Use saved settings** to apply it to the mapped inputs. Sources missing on the destination are skipped. When you first save shared sources, existing saved levels and on/off states are imported through the input mappings. Review those mappings before saving.
+
+Personal in-ear control supports X32/M32 and WING. Avantis, dLive, SQ, and Yamaha can still be used on the Audio Board within each model's supported controls.

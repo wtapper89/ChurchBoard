@@ -8,6 +8,7 @@ import ipaddress
 import asyncio
 import io
 import json
+import math
 import re
 import secrets
 import socket
@@ -654,6 +655,55 @@ async def update_settings(payload: SettingsUpdate, request: Request) -> dict:
     settings = payload.model_dump()
     if settings["unassigned_icon"] is None:
         settings["unassigned_icon"] = data["settings"].get("unassigned_icon", "")
+    mixer = settings.get("behringer") or {}
+    extra = mixer.get("consoles") or []
+    if not isinstance(extra, list) or len(extra) > 16:
+        raise HTTPException(400, "Configure up to 16 additional consoles")
+    seen = {"default"}
+    for console in extra:
+        if not isinstance(console, dict):
+            raise HTTPException(400, "Invalid console configuration")
+        identifier = str(console.get("id") or "")
+        if not re.fullmatch(r"[a-z0-9-]{1,48}", identifier) or identifier in seen:
+            raise HTTPException(400, "Console IDs must be unique")
+        seen.add(identifier)
+        if console.get("model") not in {"x32", "wing", "avantis", "dlive", "sq", "yamaha"}:
+            raise HTTPException(400, "Choose a supported console family")
+        try:
+            port = int(console.get("port") or 0)
+            midi = int(console.get("midi_channel") or 1)
+        except (ValueError, TypeError):
+            raise HTTPException(400, "Console port and MIDI channel must be numbers")
+        if not 1 <= port <= 65535 or not 1 <= midi <= (16 if console["model"] == "sq" else 12):
+            raise HTTPException(400, "Invalid console port or MIDI channel")
+    sources = mixer.get("monitor_sources")
+    if sources is not None:
+        if not isinstance(sources, list) or len(sources) > 128:
+            raise HTTPException(400, "Configure up to 128 shared sources")
+        source_ids, inputs = set(), set()
+        for source in sources:
+            if not isinstance(source, dict) or not str(source.get("label") or "").strip():
+                raise HTTPException(400, "Every shared source needs a name")
+            identifier = str(source.get("id") or "")
+            if not re.fullmatch(r"[a-z0-9-]{1,80}", identifier) or identifier in source_ids:
+                raise HTTPException(400, "Shared source IDs must be unique")
+            source_ids.add(identifier)
+            mapping = source.get("inputs")
+            if not isinstance(mapping, dict):
+                raise HTTPException(400, "Choose each source's console inputs")
+            for console_id, number in mapping.items():
+                # Preserve mappings for removed consoles so they can be reviewed.
+                if type(number) is not int or not 1 <= number <= 128:
+                    raise HTTPException(400, "Invalid source input number")
+                if (console_id, number) in inputs:
+                    raise HTTPException(400, "Assign each console input to just one shared source")
+                inputs.add((console_id, number))
+    old_mixer = data["settings"].get("behringer") or {}
+    for key in ("monitor_user_orders", "monitor_user_levels", "monitor_source_orders", "monitor_source_levels"):
+        mixer[key] = deepcopy(old_mixer.get(key) or {})
+    if sources is not None and old_mixer.get("monitor_sources") is None:
+        migrate_monitor_presets(old_mixer, mixer)
+    settings["behringer"] = mixer
     server = settings.get("server") or {}
     try:
         port = int(server.get("port") or 8040)
@@ -662,6 +712,19 @@ async def update_settings(payload: SettingsUpdate, request: Request) -> dict:
     if not 1 <= port <= 65535:
         raise HTTPException(400, "Web server port must be between 1 and 65535")
     server["port"] = port
+    slug = str(server.get("mac_startup_board") or "").strip()
+    if slug and not any(board.get("slug") == slug for board in data.get("dashboards", [])):
+        slug = ""
+    server["mac_startup_enabled"] = server.get("mac_startup_enabled") is True
+    server["mac_startup_board"] = slug
+    try:
+        monitor = int(server.get("mac_startup_monitor") or 1)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Startup monitor must be a positive number")
+    if monitor < 1:
+        raise HTTPException(400, "Startup monitor must be a positive number")
+    server["mac_startup_monitor"] = monitor
+
     try:
         producer_port = int(server.get("producer_port") or 80)
     except (TypeError, ValueError):
@@ -933,21 +996,82 @@ def producer_monitor_mix(request: Request, user: dict, target_person_id: str = "
             return 0
 
     mappings = {
-        str(row.get("position_key") or ""): positive_number(row.get("bus"))
+        str(row.get("position_key") or ""): row
         for row in settings.get("position_buses", [])
         if row.get("position_key") and positive_number(row.get("bus"))
     }
-    position_key = target_position_key if privileged and target_position_key in allowed and target_position_key in mappings else next((key for key in allowed if key in mappings), "")
+    position_key = target_position_key if target_position_key in allowed and target_position_key in mappings else next((key for key in mappings if key in allowed), "")
+    mapping = mappings.get(position_key, {})
+    console_id = str(mapping.get("console_id") or "default")
     channels = [
         {"number": positive_number(row.get("number")), "label": str(row.get("label") or f"CH {row.get('number')}")}
         for row in settings.get("monitor_channels", [])
-        if positive_number(row.get("number"))
+        if positive_number(row.get("number")) and str(row.get("console_id") or "default") == console_id
     ]
+    if settings.get("monitor_sources") is not None:
+        channels = [
+            {"number": row["inputs"][console_id], "label": row["label"], "source_id": row["id"]}
+            for row in settings["monitor_sources"]
+            if console_id in row["inputs"]
+        ]
     if not position_key:
         raise HTTPException(404, "No personal monitor mix is mapped to your scheduled position")
     target_user = next((item for item in data.get("users", []) if person_id and str(item.get("planning_center_person_id") or "") == person_id), None)
     profile_key = str((target_user or {}).get("id") or (f"person:{person_id}" if person_id else user.get("id")))
-    return settings, position_key, mappings[position_key], channels, profile_key
+    bus = positive_number(mapping["bus"])
+    selected = request.app.state.runtime.console_settings(settings, console_id)
+    if selected is None or selected.get("model", "x32") not in {"x32", "wing"}:
+        raise HTTPException(409, "This monitor mix requires a configured X32, M32 or WING console")
+    legacy_key = f"{profile_key}:{console_id}:{bus}" if console_id != "default" else profile_key
+    return {**settings, **selected, "legacy_profile_key": legacy_key}, position_key, bus, channels, profile_key
+
+
+def migrate_monitor_presets(old_mixer, mixer):
+    """Seed shared source preferences from the latest saved legacy mix."""
+    inputs = {(console, str(number)): row["id"] for row in mixer["monitor_sources"]
+              for console, number in row["inputs"].items()}
+    positions = {row["position_key"]: row for row in old_mixer.get("position_buses", [])}
+    presets = []
+    for legacy_key, mixes in old_mixer.get("monitor_user_levels", {}).items():
+        for position, preset in mixes.items():
+            mapping = positions.get(position, {})
+            console = mapping.get("console_id") or "default"
+            suffix = f":{console}:{mapping.get('bus')}" if console != "default" else ""
+            if suffix and not legacy_key.endswith(suffix):
+                continue
+            profile = legacy_key[:-len(suffix)] if suffix else legacy_key
+            presets.append((preset.get("updated_at") or "", profile, console, preset))
+    for _, profile, console, preset in sorted(presets, key=lambda entry: entry[0]):
+        destination = mixer["monitor_source_levels"].setdefault(profile, {})
+        for key, field in (("levels", "level_db"), ("ons", "on")):
+            for number, value in (preset.get(key) or {}).items():
+                if source := inputs.get((console, number)):
+                    destination.setdefault(source, {})[field] = value
+
+
+def monitor_preset(settings, profile_key, position_key, channels):
+    legacy_key = settings["legacy_profile_key"]
+    legacy = ((settings.get("monitor_user_levels") or {}).get(legacy_key) or {}).get(position_key) or {}
+    if settings.get("monitor_sources") is not None:
+        legacy = {}
+    portable = (settings.get("monitor_source_levels") or {}).get(profile_key) or {}
+    levels, ons = {}, {}
+    for channel in channels:
+        number = str(channel["number"])
+        source = portable.get(channel.get("source_id")) or {}
+        level = source.get("level_db", (legacy.get("levels") or {}).get(number))
+        on = source.get("on", (legacy.get("ons") or {}).get(number))
+        if level is not None:
+            levels[number] = level
+        if on is not None:
+            ons[number] = on
+    return {"levels": levels, "ons": ons, "updated_at": legacy.get("updated_at")}
+
+
+def monitor_route(settings, position_key, bus, channels):
+    route = [settings.get("id"), settings.get("host"), settings.get("port"), settings.get("model"), position_key, bus,
+             sorted((row["number"], row.get("source_id") or "") for row in channels)]
+    return sha256(json.dumps(route).encode()).hexdigest()
 
 
 @app.get("/api/producer/monitor-mix")
@@ -955,16 +1079,20 @@ async def get_producer_monitor_mix(request: Request, person_id: str = "", positi
     user = require_user(request)
     settings, position_key, bus, channels, profile_key = producer_monitor_mix(request, user, person_id, position_key)
     order = []
-    for value in (settings.get("monitor_user_orders") or {}).get(profile_key, []):
+    for value in (settings.get("monitor_user_orders") or {}).get(settings["legacy_profile_key"], []):
         try:
             order.append(int(value))
         except (TypeError, ValueError):
             continue
-    channels.sort(key=lambda row: order.index(row["number"]) if row["number"] in order else len(order) + row["number"])
+    source_order = (settings.get("monitor_source_orders") or {}).get(profile_key, [])
+    if source_order:
+        channels.sort(key=lambda row: source_order.index(row["source_id"]) if row.get("source_id") in source_order else len(source_order))
+    elif order or settings.get("monitor_sources") is None:
+        channels.sort(key=lambda row: order.index(row["number"]) if row["number"] in order else len(order) + row["number"])
     strips = [{"id": f"monitor-{row['number']}", "label": row["label"], "kind": "send", "number": row["number"], "target_bus": bus} for row in channels]
     client = request.app.state.runtime.behringer_client(settings)
     status = await client.status(strips) if client.configured else {"connected": False, "strips": strips}
-    preset = (((settings.get("monitor_user_levels") or {}).get(profile_key) or {}).get(position_key) or {})
+    preset = monitor_preset(settings, profile_key, position_key, channels)
     saved_levels = {}
     allowed_numbers = {row["number"] for row in channels}
     for number, value in (preset.get("levels") or {}).items():
@@ -977,9 +1105,11 @@ async def get_producer_monitor_mix(request: Request, person_id: str = "", positi
     return {
         "position_key": position_key,
         "bus": bus,
+        "route": monitor_route(settings, position_key, bus, channels),
+        "console_name": settings.get("name") or "Default console",
         "connected": status.get("connected", False),
         "strips": status.get("strips") or strips,
-        "saved_settings": {"available": bool(saved_levels), "levels": saved_levels, "ons": preset.get("ons") or {}, "updated_at": preset.get("updated_at")},
+        "saved_settings": {"available": bool(saved_levels or preset["ons"]), "levels": saved_levels, "ons": preset.get("ons") or {}, "updated_at": preset.get("updated_at")},
     }
 
 
@@ -989,6 +1119,9 @@ async def update_producer_monitor_mix(payload: ProducerPayload, request: Request
     target_person_id = str(payload.data.get("person_id") or "")
     target_position_key = str(payload.data.get("position_key") or "")
     settings, position_key, bus, channels, profile_key = producer_monitor_mix(request, user, target_person_id, target_position_key)
+    route = payload.data.get("route")
+    if route and route != monitor_route(settings, position_key, bus, channels):
+        raise HTTPException(409, "Your assigned mix changed. Reopen the mix before making changes.")
     allowed_channels = {row["number"]: row for row in channels}
     order = payload.data.get("order")
     if isinstance(order, list):
@@ -1001,14 +1134,23 @@ async def update_producer_monitor_mix(payload: ProducerPayload, request: Request
             if channel_number in allowed_channels:
                 normalized.append(channel_number)
         data = store_from(request).load()
-        data.setdefault("settings", {}).setdefault("behringer", {}).setdefault("monitor_user_orders", {})[profile_key] = list(dict.fromkeys(normalized))
+        mixer = data.setdefault("settings", {}).setdefault("behringer", {})
+        if settings.get("monitor_sources") is not None:
+            selected = [allowed_channels[number]["source_id"] for number in normalized]
+            orders = mixer.setdefault("monitor_source_orders", {})
+            # Leave sources missing on this console in the person's order.
+            old = list(dict.fromkeys([*orders.get(profile_key, []), *selected]))
+            replacement = iter(dict.fromkeys(selected))
+            orders[profile_key] = [next(replacement) if source in selected else source for source in old]
+        else:
+            mixer.setdefault("monitor_user_orders", {})[settings["legacy_profile_key"]] = list(dict.fromkeys(normalized))
         store_from(request).save(data)
         return {"ok": True, "order": normalized}
     client = request.app.state.runtime.behringer_client(settings)
     if not client.configured:
         raise HTTPException(409, "The audio console is not connected")
     if payload.data.get("use_saved") is True:
-        preset = (((settings.get("monitor_user_levels") or {}).get(profile_key) or {}).get(position_key) or {})
+        preset = monitor_preset(settings, profile_key, position_key, channels)
         saved_levels = []
         for key, value in (preset.get("levels") or {}).items():
             try:
@@ -1017,15 +1159,17 @@ async def update_producer_monitor_mix(payload: ProducerPayload, request: Request
                 continue
             if saved_channel in allowed_channels:
                 saved_levels.append((saved_channel, saved_db))
+        saved_numbers = set(number for number, _ in saved_levels)
+        saved_levels.extend((number, None) for number in allowed_channels if number not in saved_numbers and str(number) in preset["ons"])
         if not saved_levels:
-            raise HTTPException(404, "You do not have saved settings for this position yet")
+            raise HTTPException(404, "You do not have saved settings for the sources in this mix yet")
         try:
             for saved_channel, saved_db in saved_levels:
                 saved_on = (preset.get("ons") or {}).get(str(saved_channel))
                 await client.control({"id": f"monitor-{saved_channel}", "label": allowed_channels[saved_channel]["label"], "kind": "send", "number": saved_channel, "target_bus": bus}, saved_db, None if saved_on is None else not bool(saved_on))
         except Exception as exc:
             raise HTTPException(502, f"Could not apply the saved monitor mix: {exc}") from exc
-        return {"ok": True, "position_key": position_key, "bus": bus, "applied": {str(number): level for number, level in saved_levels}}
+        return {"ok": True, "position_key": position_key, "bus": bus, "applied": {str(number): level for number, level in saved_levels if level is not None}}
     channel = int(payload.data.get("channel") or 0)
     if channel not in allowed_channels:
         raise HTTPException(403, "That input is not available in your personal mix")
@@ -1036,6 +1180,8 @@ async def update_producer_monitor_mix(payload: ProducerPayload, request: Request
             level_db = float(payload.data["level_db"])
         except (TypeError, ValueError):
             raise HTTPException(400, "Choose a monitor level")
+    if level_db is not None and not math.isfinite(level_db):
+        raise HTTPException(400, "Choose a finite monitor level")
     on = payload.data.get("on") if "on" in payload.data else None
     if level_db is None and on is None:
         raise HTTPException(400, "Choose a monitor level or On state")
@@ -1044,7 +1190,18 @@ async def update_producer_monitor_mix(payload: ProducerPayload, request: Request
     except Exception as exc:
         raise HTTPException(502, f"Could not adjust the monitor mix: {exc}") from exc
     data = store_from(request).load()
-    saved = data.setdefault("settings", {}).setdefault("behringer", {}).setdefault("monitor_user_levels", {}).setdefault(profile_key, {})
+    mixer = data.setdefault("settings", {}).setdefault("behringer", {})
+    source_id = allowed_channels[channel].get("source_id")
+    if source_id:
+        entry = mixer.setdefault("monitor_source_levels", {}).setdefault(profile_key, {}).setdefault(source_id, {})
+        if level_db is not None:
+            entry["level_db"] = level_db
+        if on is not None:
+            entry["on"] = bool(on)
+    if source_id:
+        store_from(request).save(data)
+        return {"ok": True, "position_key": position_key, "bus": bus, "channel": channel, "saved": True}
+    saved = mixer.setdefault("monitor_user_levels", {}).setdefault(settings["legacy_profile_key"], {})
     previous = saved.get(position_key) or {}
     service_id = str(request.app.state.runtime.state.get("service", {}).get("id") or "")
     history = list(previous.get("history") or [])
@@ -1429,7 +1586,10 @@ def behringer_widget_strip(request: Request, dashboard_slug: str, widget_id: str
 async def control_behringer(payload: BehringerControlRequest, request: Request) -> dict:
     strip = behringer_widget_strip(request, payload.dashboard_slug, payload.widget_id, payload.strip_id)
     settings = store_from(request).load()["settings"].get("behringer", {})
-    client = request.app.state.runtime.behringer_client(settings)
+    selected = request.app.state.runtime.console_settings(settings, strip.get("console_id"))
+    if selected is None:
+        raise HTTPException(404, "The selected audio console was removed")
+    client = request.app.state.runtime.behringer_client(selected)
     if not client.configured:
         raise HTTPException(400, "Enable the Behringer module and save the console address first")
     if payload.level_db is None and payload.muted is None:
@@ -1459,10 +1619,13 @@ async def test_behringer(request: Request) -> dict:
 
 
 @app.get("/api/integrations/behringer/catalog")
-async def behringer_catalog(request: Request) -> dict:
+async def behringer_catalog(request: Request, console_id: str = "default") -> dict:
     require_role(request, "admin", "editor")
     settings = store_from(request).load()["settings"].get("behringer", {})
-    client = request.app.state.runtime.behringer_client(settings)
+    selected = request.app.state.runtime.console_settings(settings, console_id)
+    if selected is None:
+        raise HTTPException(404, "Audio console not found")
+    client = request.app.state.runtime.behringer_client(selected)
     if not client.configured:
         raise HTTPException(400, "Enable the Behringer module and save the console address first")
     try:

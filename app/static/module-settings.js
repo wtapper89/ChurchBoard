@@ -1,7 +1,8 @@
 let moduleSettingsData=null;
+let startupBoards=[];
 let modulePositionTeams=[];
 let moduleMicRows=[];
-let moduleBehringerCatalog={channels:[],buses:[]};
+let monitorCatalogs={};
 const moduleFallbackTimezones=["UTC","America/Anchorage","America/Chicago","America/Denver","America/Los_Angeles","America/New_York","America/Phoenix","Asia/Dubai","Asia/Jerusalem","Asia/Tokyo","Australia/Sydney","Europe/Berlin","Europe/London","Europe/Paris","Pacific/Auckland","Pacific/Honolulu"];
 
 const settingAt=path=>path.split(".").reduce((value,key)=>value?.[key],moduleSettingsData);
@@ -9,6 +10,34 @@ function setSetting(path,value){const keys=path.split(".");let target=moduleSett
 const checked=path=>settingAt(path)?"checked":"";
 const field=(label,path,options={})=>`<label>${escapeHtml(label)}${options.hint?` <span class="hint">${escapeHtml(options.hint)}</span>`:""}<input data-setting="${escapeHtml(path)}" type="${options.type||"text"}" ${options.type==="number"?`inputmode="numeric" ${options.min!=null?`min="${options.min}"`:""} ${options.max!=null?`max="${options.max}"`:""} ${options.step?`step="${options.step}"`:""}`:""} value="${options.secret?"":escapeHtml(settingAt(path)??options.fallback??"")}" ${options.placeholder?`placeholder="${escapeHtml(options.placeholder)}"`:""}></label>`;
 const toggle=(label,path)=>`<label class="module-switch"><input data-setting="${escapeHtml(path)}" type="checkbox" ${checked(path)}><span aria-hidden="true"></span><strong>${escapeHtml(label)}</strong></label>`;
+const consoleFamilies=[["x32","X32 / M32"],["wing","WING"],["avantis","Avantis"],["dlive","dLive"],["sq","SQ"],["yamaha","Yamaha CL / QL / TF"]];
+const consolePorts={x32:10023,wing:2223,avantis:51325,dlive:51325,sq:51325,yamaha:49280};
+function extraConsoleMarkup(row){
+  return `<div class="monitor-config-row" data-extra-console="${escapeHtml(row.id)}">
+    <label>Name<input data-console-field="name" value="${escapeHtml(row.name||"")}"></label>
+    <label>Console family<select data-console-field="model">${consoleFamilies.map(([value,label])=>`<option value="${value}" ${row.model===value?"selected":""}>${label}</option>`).join("")}</select></label>
+    <label>IP address<input data-console-field="host" value="${escapeHtml(row.host||"")}"></label>
+    <label>Port<input type="number" min="1" max="65535" data-console-field="port" value="${Number(row.port)||10023}"></label>
+    <label>MIDI channel<input type="number" min="1" max="16" data-console-field="midi_channel" value="${Number(row.midi_channel)||1}"></label>
+    <button class="button secondary" type="button" data-remove-console>Remove</button>
+  </div>`;
+}
+function collectExtraConsoles(root){
+  const list=root.querySelector("[data-extra-consoles]");
+  if(!list)return;
+  setSetting("behringer.consoles",[...list.querySelectorAll("[data-extra-console]")].map(row=>{
+    const entry={id:row.dataset.extraConsole};
+    row.querySelectorAll("[data-console-field]").forEach(input=>{
+      entry[input.dataset.consoleField]=input.type==="number"?Number(input.value):input.value.trim();
+    });
+    return entry;
+  }));
+}
+function monitorConsoleOptions(selected){
+  const rows=[{id:"default",name:settingAt("behringer.name")||"Default console"},...(settingAt("behringer.consoles")||[]).filter(row=>["x32","wing"].includes(row.model))];
+  if(selected&&!rows.some(row=>row.id===selected))rows.push({id:selected,name:"Unavailable console"});
+  return rows.map(row=>`<option value="${escapeHtml(row.id)}" ${row.id===(selected||"default")?"selected":""}>${escapeHtml(row.name||row.id)}</option>`).join("");
+}
 const selectField=(label,path,options)=>`<label>${escapeHtml(label)}<select data-setting="${escapeHtml(path)}">${options.map(([value,text])=>`<option value="${escapeHtml(value)}" ${String(settingAt(path)??"")===String(value)?"selected":""}>${escapeHtml(text)}</option>`).join("")}</select></label>`;
 
 function browserTimezones(){try{return typeof Intl.supportedValuesOf==="function"?Intl.supportedValuesOf("timeZone"):[]}catch(error){return[]}}
@@ -16,7 +45,9 @@ function timezoneOptions(){const current=settingAt("timezone")||"America/New_Yor
 
 async function ensureModuleSettings(){
   if(moduleSettingsData)return moduleSettingsData;
-  moduleSettingsData=await api("/api/settings");
+  const [settings,boards]=await Promise.all([api("/api/settings"),api("/api/dashboards")]);
+  startupBoards=boards.items||[];
+  moduleSettingsData=settings;
   renderCoreSettings();
   return moduleSettingsData;
 }
@@ -31,6 +62,11 @@ function renderCoreSettings(){
       <p class="hint">Used on photo cards for unassigned positions. PNG, JPEG, or WebP up to 1 MB.</p>
       <div data-placeholder-preview></div>
     </fieldset>
+    <fieldset><legend>Mac startup display</legend>
+      ${toggle("Open a board fullscreen at launch","server.mac_startup_enabled")}
+      ${selectField("Board to open","server.mac_startup_board",[["","Desktop controls"],...startupBoards.map(board=>[board.slug,board.name])])}
+      ${field("Monitor","server.mac_startup_monitor",{type:"number",min:1,fallback:1,hint:"1 is the primary display. Other displays are numbered from left to right."})}
+    </fieldset>
     <fieldset><legend>Web server</legend><div class="module-form-columns">${field("Dashboard and setup port","server.port",{type:"number",min:1,max:65535,fallback:8040})}${field("Volunteer workspace port","server.producer_port",{type:"number",min:1,max:65535,fallback:80})}</div>${toggle("Use a separate volunteer workspace port","server.producer_port_enabled")}<div class="https-setup-card ${httpsReady?"ready":""}"><div><strong>${httpsReady?"HTTPS is configured":"Secure ChurchBoard with HTTPS"}</strong><p>${httpsReady?"ChurchBoard manages the local certificate automatically.":"Create and trust a certificate for this Mac. No certificate paths are required."}</p></div><button class="button ${httpsReady?"secondary":""}" type="button" data-setup-https>${httpsReady?"Renew certificate":"Set up HTTPS"}</button></div><p class="hint">Restart ChurchBoard after changing ports or setting up HTTPS. Phones and other computers must also trust ChurchBoard’s local certificate authority.</p></fieldset>`;
   renderPlaceholderPreview();
 }
@@ -43,6 +79,7 @@ function renderPlaceholderPreview(){
 }
 
 function collectSettings(root){
+  collectExtraConsoles(root);
   root.querySelectorAll("[data-setting]").forEach(input=>{
     let value=input.type==="checkbox"?input.checked:input.value;
     if(input.type==="number")value=Number(value);
@@ -53,9 +90,16 @@ function collectSettings(root){
   const serviceTypes=root.querySelectorAll("[data-service-type]");
   if(serviceTypes.length)setSetting("planning_center.service_type_ids",[...serviceTypes].filter(input=>input.checked).map(input=>input.value));
   const positionBuses=root.querySelectorAll("[data-position-bus-row]");
-  if(root.querySelector("[data-position-bus-list]"))setSetting("behringer.position_buses",[...positionBuses].map(row=>({position_key:row.querySelector("[data-position-key]").value,bus:Number(row.querySelector("[data-bus-number]").value)})).filter(row=>row.position_key&&row.bus>0));
-  const monitorChannels=root.querySelectorAll("[data-monitor-channel-row]");
-  if(root.querySelector("[data-monitor-channel-list]"))setSetting("behringer.monitor_channels",[...monitorChannels].map(row=>({number:Number(row.querySelector("[data-channel-number]").value),label:row.querySelector("[data-channel-label]").value.trim()})).filter(row=>row.number>0));
+  if(root.querySelector("[data-position-bus-list]"))setSetting("behringer.position_buses",[...positionBuses].map(row=>({position_key:row.querySelector("[data-position-key]").value,console_id:row.querySelector("[data-monitor-console]").value,bus:Number(row.querySelector("[data-bus-number]").value)})).filter(row=>row.position_key&&row.bus>0));
+  if(root.querySelector("[data-monitor-channel-list]")){
+    const rows=[...root.querySelectorAll("[data-monitor-source]")].map(row=>({
+      id:row.dataset.monitorSource,
+      label:row.querySelector("[data-source-label]").value.trim(),
+      inputs:Object.fromEntries([...row.querySelectorAll("[data-source-console]")]
+        .filter(input=>input.value).map(input=>[input.dataset.sourceConsole,Number(input.value)])),
+    }));
+    setSetting("behringer.monitor_sources",rows.filter(row=>row.label||Object.keys(row.inputs).length));
+  }
 }
 
 function cleanSettingsPayload(){
@@ -88,7 +132,7 @@ function moduleConfigurationMarkup(module){
   if(id==="mics")return wirelessMarkup();
   if(id==="open-sound-meter")return `${toggle("Enable Open Sound Meter","open_sound_meter.enabled")}${toggle("Generate downloadable SPL reports","open_sound_meter.reports_enabled")}<div class="module-form-columns">${selectField("Report weighting","open_sound_meter.report_weighting",[...["A","B","C","Z"].map(value=>[value,`${value}-weighted`])])}${selectField("Report response","open_sound_meter.report_response",[["Fast","Fast"],["Slow","Slow"]])}</div>${field("Preferred measurement source ID","open_sound_meter.source_id",{hint:"optional"})}<div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="osm">Save &amp; test OSM</button></div>`;
   if(id==="prodmesh-rta"){const status=moduleSettingsData.prodmesh_rta?.engine_status||{},embedded=String(moduleSettingsData.prodmesh_rta?.mode||"embedded")==="embedded";return `${toggle("Enable ProdMesh RTA","prodmesh_rta.enabled")}${toggle("Store per-service audio history in Producer","prodmesh_rta.reports_enabled")}${selectField("Where the analyzer runs","prodmesh_rta.mode",[["embedded","Inside ChurchBoard — no other installation"],["remote","Another ProdMesh computer"]])}<div class="module-form-columns"><label data-prodmesh-remote-host ${embedded?"hidden":""}>ProdMesh computer address<input data-setting="prodmesh_rta.host" value="${escapeHtml(settingAt("prodmesh_rta.host")||"")}" placeholder="192.168.1.75"></label>${field("Analyzer API port","prodmesh_rta.port",{type:"number",min:1,max:65535,fallback:8517})}</div><div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="prodmesh">Save &amp; test</button><button class="button secondary" type="button" data-prodmesh-open ${embedded?"":"hidden"}>Open audio &amp; calibration settings</button><button class="button secondary" type="button" data-prodmesh-restart ${embedded?"":"hidden"}>Restart analyzer</button></div><p class="module-server-status">${embedded?escapeHtml(status.running?"Embedded analyzer is running":status.available?"Embedded analyzer will start when enabled":status.error||"Embedded analyzer is included with packaged ChurchBoard builds"):"ChurchBoard will connect to the ProdMesh API on another computer."}</p><p class="hint">Embedded mode includes and supervises ProdMesh Remote RTA. On first use, allow microphone access and select the input or interface channel in its audio settings.</p>`;}
-  if(id==="behringer-mixer"){const behringer=moduleSettingsData.behringer||{};return `${toggle("Enable console integration","behringer.enabled")}${selectField("Console family","behringer.model",[["x32","X32 / M32"],["wing","WING / WING Compact / WING Rack"],["avantis","Allen & Heath Avantis"],["dlive","Allen & Heath dLive"],["sq","Allen & Heath SQ-5 / SQ-6 / SQ-7"],["yamaha","Yamaha CL / QL / TF (read only)"]])}<div class="module-form-columns">${field("Console IP address","behringer.host",{placeholder:"192.168.1.70"})}${field("Console port","behringer.port",{type:"number",min:1,max:65535,fallback:10023})}</div><div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="behringer">Save &amp; test console</button></div><p class="hint">X32/M32 normally uses UDP 10023. WING normally uses UDP 2223. Use a trusted, wired production network.</p>${field("Base MIDI channel (A&H only)","behringer.midi_channel",{type:"number",min:1,max:16,fallback:1})}<p class="hint">A&H uses TCP 51325 (dLive Surface: 51328); Avantis/dLive base channels 1–12, SQ 1–16. Yamaha uses TCP 49280 and is read only. Avantis levels and mutes remain unknown until the desk reports a change. Personal sends are available for X32/M32 and WING.</p><h4>Personal in-ear mixes</h4><p class="hint">Pair each Planning Center position with the bus or aux that feeds that person’s monitor mix.</p><div class="module-inline-actions"><button class="button secondary" type="button" data-add-position-bus>＋ Pair a position and mix</button></div><div class="monitor-config-list" data-position-bus-list>${(behringer.position_buses||[]).map(positionBusMarkup).join("")||'<p class="empty monitor-config-empty">No positions paired yet.</p>'}</div><h4>Channels volunteers may adjust</h4><p class="hint">These channels appear in this order initially. Each person can rearrange them, and ChurchBoard remembers their preferred order.</p><div class="module-inline-actions"><button class="button secondary" type="button" data-add-monitor-channel>＋ Add an input channel</button></div><div class="monitor-config-list" data-monitor-channel-list>${(behringer.monitor_channels||[]).map(monitorChannelConfigMarkup).join("")||'<p class="empty monitor-config-empty">No channels exposed yet.</p>'}</div><p class="hint">Volunteers linked to Planning Center can click their scheduled card in Producer and adjust only the sends feeding their assigned mix.</p>`}
+  if(id==="behringer-mixer"){const behringer=moduleSettingsData.behringer||{};return `${toggle("Enable console integration","behringer.enabled")}${field("Primary console name","behringer.name",{placeholder:"Main console"})}${selectField("Console family","behringer.model",[["x32","X32 / M32"],["wing","WING / WING Compact / WING Rack"],["avantis","Allen & Heath Avantis"],["dlive","Allen & Heath dLive"],["sq","Allen & Heath SQ-5 / SQ-6 / SQ-7"],["yamaha","Yamaha CL / QL / TF (read only)"]])}<div class="module-form-columns">${field("Console IP address","behringer.host",{placeholder:"192.168.1.70"})}${field("Console port","behringer.port",{type:"number",min:1,max:65535,fallback:10023})}</div><div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="behringer">Save &amp; test console</button></div><p class="hint">X32/M32 normally uses UDP 10023. WING normally uses UDP 2223. Use a trusted, wired production network.</p>${field("Base MIDI channel (A&H only)","behringer.midi_channel",{type:"number",min:1,max:16,fallback:1})}<p class="hint">A&H uses TCP 51325 (dLive Surface: 51328); Avantis/dLive base channels 1–12, SQ 1–16. Yamaha uses TCP 49280 and is read only. Avantis levels and mutes remain unknown until the desk reports a change. Personal sends are available for X32/M32 and WING.</p><h4>Additional audio consoles</h4><div data-extra-consoles>${(behringer.consoles||[]).map(extraConsoleMarkup).join("")}</div><button class="button secondary" type="button" data-add-console>Add console</button><p class="hint">Save a new console before assigning buses or inputs to it. Personal sends support X32/M32 and WING.</p><h4>Personal in-ear mixes</h4><p class="hint">Pair each Planning Center position with the bus or aux that feeds that person’s monitor mix.</p><div class="module-inline-actions"><button class="button secondary" type="button" data-add-position-bus>＋ Pair a position and mix</button></div><div class="monitor-config-list" data-position-bus-list>${(behringer.position_buses||[]).map(positionBusMarkup).join("")||'<p class="empty monitor-config-empty">No positions paired yet.</p>'}</div><h4>Shared in-ear sources</h4><p class="hint">Name each source once, then choose its input on each console. Saved mixes follow the person by source, even when their position changes.</p><div class="module-inline-actions"><button class="button secondary" type="button" data-add-monitor-channel>＋ Add shared source</button></div><div class="monitor-config-list" data-monitor-channel-list>${monitorSources().map(monitorSourceMarkup).join("")||'<p class="empty monitor-config-empty">No channels exposed yet.</p>'}</div><p class="hint">Volunteers linked to Planning Center can click their scheduled card in Producer and adjust only the sends feeding their assigned mix.</p>`}
   if(id==="showxpress-lighting")return `${toggle("Enable ShowXpress / TLC control","lighting.enabled")}<div class="module-form-columns">${field("Lighting computer address","lighting.host",{placeholder:"192.168.1.80"})}${field("External App port","lighting.port",{type:"number",min:1,max:65535,fallback:7348})}</div>${field("External App password","lighting.password",{type:"password",secret:true,placeholder:"Leave blank to keep the saved password"})}<div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="lighting">Save &amp; read buttons</button></div>`;
   if(id==="restream")return `${toggle("Enable Restream monitoring","restream.enabled")}${field("Client ID","restream.client_id")}${field("Client Secret","restream.client_secret",{type:"password",secret:true,placeholder:"Leave blank to keep the saved secret"})}<p class="hint">OAuth callback: <code>${escapeHtml(location.origin)}/api/integrations/restream/callback</code></p><div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="restream">Save &amp; test</button><button class="button secondary" type="button" data-module-connect="restream">Save &amp; connect account</button></div>`;
   if(id==="obs-studio")return `${toggle("Enable OBS Studio monitoring","obs.enabled")}<div class="module-form-columns">${field("Computer address","obs.host",{placeholder:"127.0.0.1"})}${field("WebSocket port","obs.port",{type:"number",min:1,max:65535})}</div>${field("WebSocket password","obs.password",{type:"password",secret:true,placeholder:"Leave blank to keep the saved password"})}${field("Dropped-frame warning threshold (%)","obs.dropped_frames_threshold",{type:"number",min:0,max:100,step:"0.1"})}${field("Optional preview image URL","obs.preview_url",{type:"url"})}`;
@@ -106,9 +150,35 @@ function hydrateModuleMics(){
   moduleMicRows=[...(moduleSettingsData.mics?.manual_devices||[]).map(mic=>({...mic,manufacturer:"manual"})),...(shure.mics||[]).map(mic=>({...mic,manufacturer:String(mic.model||"").toLowerCase()==="slxd"?"shure-slxd":"shure"})),...(sennheiser.mics||[]).map(mic=>({...mic,manufacturer:mic.model==="ew-g4"?"sennheiser-g4":"sennheiser"}))];
 }
 function modulePositionOptions(selected=""){return '<option value="">Unassigned</option>'+modulePositionTeams.map(team=>`<optgroup label="${escapeHtml(team.name)}">${(team.positions||[]).map(position=>`<option value="${escapeHtml(position.key)}" ${position.key===selected?"selected":""}>${escapeHtml(position.name)}</option>`).join("")}</optgroup>`).join("")}
-function consoleOptions(items,selected,prefix){const number=Number(selected)||1,rows=[...(items||[])];if(!rows.some(item=>Number(item.number)===number))rows.push({number,name:`${prefix} ${number}`});return rows.sort((a,b)=>Number(a.number)-Number(b.number)).map(item=>`<option value="${Number(item.number)}" ${Number(item.number)===number?"selected":""}>${escapeHtml(item.name||`${prefix} ${item.number}`)} · ${Number(item.number)}</option>`).join("")}
-function positionBusMarkup(row={}){return `<div class="monitor-config-row" data-position-bus-row><label>Planning Center position<select data-position-key>${modulePositionOptions(row.position_key||"")}</select></label><label>Console bus / aux<select data-bus-number>${consoleOptions(moduleBehringerCatalog.buses,row.bus,"BUS")}</select></label><button class="icon-button danger" type="button" data-delete-monitor-row aria-label="Remove position pairing">×</button></div>`}
-function monitorChannelConfigMarkup(row={}){const number=Number(row.number)||1,consoleName=moduleBehringerCatalog.channels.find(item=>Number(item.number)===number)?.name||`CH ${number}`;return `<div class="monitor-config-row" data-monitor-channel-row><label>Console source<select data-channel-number>${consoleOptions(moduleBehringerCatalog.channels,number,"CH")}</select></label><label>Display name<input data-channel-label value="${escapeHtml(row.label||consoleName)}" placeholder="Uses console name"></label><button class="icon-button danger" type="button" data-delete-monitor-row aria-label="Remove channel">×</button></div>`}
+function monitorConsoles(){
+  return [{id:"default",name:settingAt("behringer.name")||"Default console",model:settingAt("behringer.model")||"x32"},
+    ...(settingAt("behringer.consoles")||[])].filter(row=>["x32","wing"].includes(row.model));
+}
+function monitorSources(){
+  return settingAt("behringer.monitor_sources")??(settingAt("behringer.monitor_channels")||[]).map(row=>{
+    const console=row.console_id||"default";
+    return {id:`legacy-${console}-${row.number}`,label:row.label||`Input ${row.number}`,inputs:{[console]:row.number}};
+  });
+}
+function sourceInputOptions(console,selected){
+  const names=new Map((monitorCatalogs[console.id]?.channels||[]).map(row=>[Number(row.number),row.name]));
+  const count=Math.max(console.model==="wing"?48:32,Number(selected)||0);
+  const numbers=Array.from({length:count},(_,index)=>index+1);
+  return '<option value="">Not connected</option>'+numbers.map(number=>
+    `<option value="${number}" ${number===Number(selected)?"selected":""}>${number}${names.get(number)?` · ${escapeHtml(names.get(number))}`:""}</option>`).join("");
+}
+function monitorSourceMarkup(row){
+  const consoles=monitorConsoles();
+  for(const id of Object.keys(row.inputs||{})){
+    if(!consoles.some(console=>console.id===id))consoles.push({id,name:"Unavailable console",model:"x32"});
+  }
+  return `<div class="monitor-source-row" data-monitor-source="${escapeHtml(row.id)}">
+    <label>Source name<input data-source-label value="${escapeHtml(row.label||"")}" placeholder="Lead vocal"></label>
+    ${consoles.map(console=>`<label>${escapeHtml(console.name||console.id)} input<select data-source-console="${escapeHtml(console.id)}">${sourceInputOptions(console,row.inputs?.[console.id])}</select></label>`).join("")}
+    <button class="button secondary" type="button" data-delete-monitor-row>Remove source</button>
+  </div>`;
+}
+function positionBusMarkup(row={}){return `<div class="monitor-config-row" data-position-bus-row><label>Planning Center position<select data-position-key>${modulePositionOptions(row.position_key||"")}</select></label><label>Console<select data-monitor-console>${monitorConsoleOptions(row.console_id)}</select></label><label>Bus number<input data-bus-number type="number" min="1" value="${Number(row.bus)||1}"></label><button class="icon-button danger" type="button" data-delete-monitor-row aria-label="Remove position pairing">×</button></div>`}
 function wirelessMarkup(){hydrateModuleMics();return `${toggle("Use Planning Center for positions","mics.use_planning_center_positions")}<p class="hint">Turn this off to display every configured microphone directly. Planning Center names and photos take priority when this is on.</p>${toggle("Enable Shure QLX-D / ULX-D / SLX-D","shure.enabled")}${toggle("Enable Sennheiser EW-DX / EW G4","sennheiser.enabled")}<div class="module-inline-actions"><button class="button secondary" type="button" data-add-module-mic>＋ Add mic or IEM pack</button></div><div class="module-mic-manager">${moduleMicRows.map(moduleMicMarkup).join("")||'<div class="empty-row"><strong>No microphones configured</strong><span>Add a receiver channel when you are ready.</span></div>'}</div>`}
 function moduleMicMarkup(mic){const photo=String(mic.default_photo||"");return `<div class="module-mic-row" data-module-mic="${escapeHtml(mic.id)}"><label>Name<input data-mic-field="name" value="${escapeHtml(mic.name||"")}" placeholder="Red"></label><label>Device type<select data-mic-field="manufacturer"><option value="manual" ${mic.manufacturer==="manual"?"selected":""}>Manual mic / IEM pack (no monitoring)</option><option value="shure" ${mic.manufacturer==="shure"?"selected":""}>Shure QLX-D / ULX-D</option><option value="shure-slxd" ${mic.manufacturer==="shure-slxd"?"selected":""}>Shure SLX-D</option><option value="sennheiser" ${mic.manufacturer==="sennheiser"?"selected":""}>Sennheiser EW-DX</option><option value="sennheiser-g4" ${mic.manufacturer==="sennheiser-g4"?"selected":""}>Sennheiser EW 300–500 G4</option></select></label><label ${mic.manufacturer==="manual"?"hidden":""}>IP address<input data-mic-field="host" value="${escapeHtml(mic.host||"")}" placeholder="192.168.1.60"></label><label ${mic.manufacturer==="manual"?"hidden":""}>Channel<input data-mic-field="channel" type="number" min="1" max="8" value="${Number(mic.channel)||1}"></label><label>Planning Center position<select data-mic-field="position_key">${modulePositionOptions(mic.position_key||"")}</select></label><label class="module-mic-photo"><span>Default photo</span><span class="module-mic-photo-picker">${photo?`<img src="${escapeHtml(photo)}" alt="">`:`<span class="module-mic-photo-empty">No photo</span>`}<input type="file" data-mic-photo accept="image/png,image/jpeg,image/webp"><b>${photo?"Change":"Upload"}</b></span>${photo?'<button type="button" data-remove-mic-photo>Remove</button>':""}</label><button class="icon-button danger" type="button" data-delete-module-mic aria-label="Delete microphone">×</button></div>`}
 
@@ -124,7 +194,13 @@ function collectWireless(){
 async function openModuleSettings(module){
   await ensureModuleSettings();
   if(["mics","behringer-mixer"].includes(module.id))try{modulePositionTeams=(await api("/api/integrations/planning-center/catalog")).items||[]}catch(error){modulePositionTeams=[]}
-  if(module.id==="behringer-mixer"&&moduleSettingsData.behringer?.enabled&&moduleSettingsData.behringer?.host)try{moduleBehringerCatalog=await api("/api/integrations/behringer/catalog")}catch(error){moduleBehringerCatalog={channels:[],buses:[]}}
+  if(module.id==="behringer-mixer"){
+    const consoles=monitorConsoles().filter(row=>row.id==="default"?settingAt("behringer.host"):(settingAt("behringer.consoles")||[]).some(item=>item.id===row.id&&item.host));
+    monitorCatalogs=Object.fromEntries(await Promise.all(consoles.map(async console=>{
+      try{return [console.id,await api(`/api/integrations/behringer/catalog?console_id=${encodeURIComponent(console.id)}`)]}
+      catch(error){return [console.id,{channels:[]}]}
+    })));
+  }
   const root=document.querySelector("#module-configuration"),status=document.querySelector("#module-configuration-status");status.textContent="";root.innerHTML=`<div class="module-config-form" data-config-module="${escapeHtml(module.id)}">${moduleConfigurationMarkup(module)}${!["producer","livestream-monitor","churchboard-core"].includes(module.id)?'<div class="module-config-save"><button class="button" type="button" data-save-module-settings>Save module settings</button></div>':""}</div>`;
 }
 
@@ -161,21 +237,29 @@ document.querySelector("#core-settings-fields").addEventListener("click",event=>
 });
 document.querySelector("#core-settings-save").addEventListener("click",async()=>{const status=document.querySelector("#core-settings-status");try{await ensureModuleSettings();await saveModuleSettings(document.querySelector("#core-settings-fields"),status,"Core settings saved. Restart ChurchBoard if you changed server options.")}catch(error){status.textContent=error.message}});
 document.querySelector("#module-configuration").addEventListener("input",event=>{const row=event.target.closest("[data-module-mic]"),field=event.target.dataset.micField;if(!row||!field)return;const mic=moduleMicRows.find(item=>item.id===row.dataset.moduleMic);if(mic){mic[field]=field==="channel"?Number(event.target.value)||1:event.target.value;if(field==="manufacturer")row.outerHTML=moduleMicMarkup(mic)}});
-document.querySelector("#module-configuration").addEventListener("change",event=>{if(event.target.dataset.setting==="prodmesh_rta.mode"){collectSettings(event.currentTarget);openModuleSettings({id:"prodmesh-rta"});return}if(event.target.dataset.setting==="behringer.model"){const port=event.currentTarget.querySelector('[data-setting="behringer.port"]');if(port&&["10023","2223","51325","51328","49280",""] .includes(port.value))port.value=({wing:"2223",avantis:"51325",dlive:"51325",sq:"51325",yamaha:"49280"}[event.target.value]||"10023")}if(event.target.matches("[data-channel-number]")){const selected=moduleBehringerCatalog.channels.find(item=>Number(item.number)===Number(event.target.value)),label=event.target.closest("[data-monitor-channel-row]")?.querySelector("[data-channel-label]");if(label&&selected)label.value=selected.name}});
+document.querySelector("#module-configuration").addEventListener("change",event=>{if(event.target.dataset.consoleField==="model"){event.target.closest("[data-extra-console]").querySelector('[data-console-field="port"]').value=consolePorts[event.target.value]}if(event.target.dataset.setting==="prodmesh_rta.mode"){collectSettings(event.currentTarget);openModuleSettings({id:"prodmesh-rta"});return}if(event.target.dataset.setting==="behringer.model"){const port=event.currentTarget.querySelector('[data-setting="behringer.port"]');if(port&&["10023","2223","51325","51328","49280",""] .includes(port.value))port.value=({wing:"2223",avantis:"51325",dlive:"51325",sq:"51325",yamaha:"49280"}[event.target.value]||"10023")}});
 document.querySelector("#module-configuration").addEventListener("change",async event=>{if(!event.target.matches("[data-mic-photo]"))return;const row=event.target.closest("[data-module-mic]"),mic=moduleMicRows.find(item=>item.id===row?.dataset.moduleMic),file=event.target.files?.[0];if(!mic||!file)return;if(file.size>3*1024*1024){document.querySelector("#module-configuration-status").textContent="Photos must be 3 MB or smaller.";event.target.value="";return}try{mic.default_photo=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)});row.outerHTML=moduleMicMarkup(mic)}catch(error){document.querySelector("#module-configuration-status").textContent="Could not read that photo."}});
 document.querySelector("#module-configuration").addEventListener("click",async event=>{
   const root=event.currentTarget,status=document.querySelector("#module-configuration-status"),form=root.querySelector("[data-config-module]");
   if(event.target.closest("[data-add-module-mic]")){const mic={id:`mic-${Date.now().toString(36)}`,name:`Mic ${moduleMicRows.length+1}`,manufacturer:"shure",host:"",port:2202,channel:1,position_key:""};moduleMicRows.push(mic);const manager=root.querySelector(".module-mic-manager");if(manager.querySelector(".empty-row"))manager.innerHTML="";manager.insertAdjacentHTML("beforeend",moduleMicMarkup(mic));return}
+  if(event.target.closest("[data-add-console]")){
+    root.querySelector("[data-extra-consoles]").insertAdjacentHTML("beforeend",extraConsoleMarkup({id:crypto.randomUUID(),model:"x32",port:10023}));
+    return;
+  }
+  if(event.target.closest("[data-remove-console]")){
+    event.target.closest("[data-extra-console]").remove();
+    return;
+  }
   if(event.target.closest("[data-add-position-bus]")){const list=root.querySelector("[data-position-bus-list]");list.querySelector(".monitor-config-empty")?.remove();list.insertAdjacentHTML("beforeend",positionBusMarkup());return}
-  if(event.target.closest("[data-add-monitor-channel]")){const list=root.querySelector("[data-monitor-channel-list]");list.querySelector(".monitor-config-empty")?.remove();list.insertAdjacentHTML("beforeend",monitorChannelConfigMarkup());return}
-  const monitorDelete=event.target.closest("[data-delete-monitor-row]");if(monitorDelete){monitorDelete.closest(".monitor-config-row")?.remove();return}
+  if(event.target.closest("[data-add-monitor-channel]")){const list=root.querySelector("[data-monitor-channel-list]");list.querySelector(".monitor-config-empty")?.remove();list.insertAdjacentHTML("beforeend",monitorSourceMarkup({id:crypto.randomUUID(),inputs:{}}));return}
+  const monitorDelete=event.target.closest("[data-delete-monitor-row]");if(monitorDelete){monitorDelete.closest(".monitor-config-row,.monitor-source-row")?.remove();return}
   const deleteButton=event.target.closest("[data-delete-module-mic]");if(deleteButton){moduleMicRows=moduleMicRows.filter(mic=>mic.id!==deleteButton.closest("[data-module-mic]").dataset.moduleMic);deleteButton.closest("[data-module-mic]").remove();return}
   const removePhoto=event.target.closest("[data-remove-mic-photo]");if(removePhoto){const row=removePhoto.closest("[data-module-mic]"),mic=moduleMicRows.find(item=>item.id===row.dataset.moduleMic);if(mic)mic.default_photo="";row.outerHTML=moduleMicMarkup(mic);return}
   try{
     if(event.target.closest("[data-save-module-settings]")){collectSettings(root);if(form.dataset.configModule==="mics")collectWireless();await saveModuleSettings(root,status,"Module settings saved.");await openModuleSettings({id:form.dataset.configModule});status.textContent="Module settings saved.";return}
     if(event.target.closest("[data-prodmesh-open]")){await saveModuleSettings(root,status,"Opening analyzer settings…");const result=await api("/api/integrations/prodmesh-rta/open",{method:"POST"});status.textContent=result.message;return}
     if(event.target.closest("[data-prodmesh-restart]")){await saveModuleSettings(root,status,"Restarting analyzer…");const result=await api("/api/integrations/prodmesh-rta/restart",{method:"POST"});status.textContent=result.message;return}
-    const test=event.target.closest("[data-module-test]");if(test){collectSettings(root);if(form.dataset.configModule==="mics")collectWireless();await saveModuleSettings(root,status,"Testing…");const paths={"planning-center":"/api/integrations/planning-center/test",proclaim:"/api/integrations/proclaim/test",osm:"/api/integrations/osm/test",prodmesh:"/api/integrations/prodmesh-rta/test",behringer:"/api/integrations/behringer/test",lighting:"/api/integrations/lighting/buttons",restream:"/api/integrations/restream/test",ndi:"/api/integrations/ndi/sources"},result=await api(paths[test.dataset.moduleTest],{method:["ndi","lighting"].includes(test.dataset.moduleTest)?"GET":"POST"});if(test.dataset.moduleTest==="planning-center"){moduleSettingsData.planning_center.service_types=result.items||[];await saveModuleSettings(root,status,"Connection ready.");await openModuleSettings({id:"planning-center"})}if(test.dataset.moduleTest==="behringer"){moduleBehringerCatalog=await api("/api/integrations/behringer/catalog");await openModuleSettings({id:"behringer-mixer"})}status.textContent=result.message||`${result.count??result.items?.length??0} item${(result.count??result.items?.length)!==1?"s":""} found`;return}
+    const test=event.target.closest("[data-module-test]");if(test){collectSettings(root);if(form.dataset.configModule==="mics")collectWireless();await saveModuleSettings(root,status,"Testing…");const paths={"planning-center":"/api/integrations/planning-center/test",proclaim:"/api/integrations/proclaim/test",osm:"/api/integrations/osm/test",prodmesh:"/api/integrations/prodmesh-rta/test",behringer:"/api/integrations/behringer/test",lighting:"/api/integrations/lighting/buttons",restream:"/api/integrations/restream/test",ndi:"/api/integrations/ndi/sources"},result=await api(paths[test.dataset.moduleTest],{method:["ndi","lighting"].includes(test.dataset.moduleTest)?"GET":"POST"});if(test.dataset.moduleTest==="planning-center"){moduleSettingsData.planning_center.service_types=result.items||[];await saveModuleSettings(root,status,"Connection ready.");await openModuleSettings({id:"planning-center"})}if(test.dataset.moduleTest==="behringer"){await openModuleSettings({id:"behringer-mixer"})}status.textContent=result.message||`${result.count??result.items?.length??0} item${(result.count??result.items?.length)!==1?"s":""} found`;return}
     if(event.target.closest("[data-module-connect=restream]")){await saveModuleSettings(root,status,"Opening Restream…");location.href="/api/integrations/restream/connect"}
   }catch(error){status.textContent=error.message}
 });

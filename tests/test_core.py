@@ -367,6 +367,24 @@ class PlanningCenterTests(unittest.TestCase):
         self.assertEqual([item["starts_after"] for item in timing["service_items"]], [-300, -300, -300, 0, 0, 60, 60])
         self.assertEqual(timing["current_item"]["id"], "welcome")
 
+    def test_second_service_ignores_old_live_timestamps_and_anchors_pre_service(self):
+        now = datetime(2030, 1, 6, 10, 2, tzinfo=timezone.utc)
+        plan = {"times": [
+            {"id": "first", "starts_at": "2030-01-06T08:30:00+00:00", "ends_at": "2030-01-06T09:30:00+00:00"},
+            {"id": "second", "starts_at": "2030-01-06T10:00:00+00:00", "ends_at": "2030-01-06T11:00:00+00:00"},
+            {"id": "third", "starts_at": "2030-01-06T11:35:00+00:00", "ends_at": "2030-01-06T12:35:00+00:00"},
+        ], "items": [
+            {"id": "pre", "title": "Pre-Service", "length": 1800},
+            {"id": "countdown", "title": "Countdown Video", "length": 300},
+            {"id": "song", "title": "Opening Song", "length": 360,
+             "live_start_at": "2030-01-04T08:30:00+00:00"},
+        ]}
+        timing = calculate_timing(plan, now)
+        self.assertEqual(timing["service_time_id"], "second")
+        self.assertEqual([item["starts_after"] for item in timing["service_items"]], [-2100, -300, 0])
+        self.assertEqual(timing["current_item"]["id"], "song")
+        self.assertEqual(timing["overall_delta"], 0)
+
     def test_timing_finds_current_item(self):
         now = datetime.now(timezone.utc)
         plan = {"starts_at": (now - timedelta(seconds=90)).isoformat(), "planned_length": 180, "items": [{"id": "one", "title": "One", "starts_after": 0, "length": 60}, {"id": "two", "title": "Two", "starts_after": 60, "length": 120}]}

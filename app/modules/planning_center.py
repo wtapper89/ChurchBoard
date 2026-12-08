@@ -103,10 +103,18 @@ def service_items(plan: dict[str, Any], service_time_id: str | None) -> list[dic
             continue
         row = {**item}
         if matching:
-            row["live_start_at"] = item.get("live_start_at") or matching.get("live_start_at")
-            row["live_end_at"] = item.get("live_end_at") or matching.get("live_end_at")
+            row["live_start_at"] = matching.get("live_start_at")
+            row["live_end_at"] = matching.get("live_end_at")
         result.append(row)
     anchor = _main_service_header_index(result)
+    if anchor is None:
+        # Some plans use regular items, rather than a Service header, for
+        # the pre-service block. Only recognize a contiguous leading block.
+        for index, item in enumerate(result):
+            name = re.sub(r"[^a-z0-9]+", " ", str(item.get("title") or "").casefold()).strip()
+            if not re.match(r"^(?:pre service|preservice|countdown)(?: |$)", name):
+                anchor = index if index else None
+                break
     elapsed = -sum(int(item.get("length") or 0) for item in result[:anchor]) if anchor is not None else 0
     for row in result:
         row["starts_after"] = elapsed
@@ -687,6 +695,22 @@ def calculate_timing(
     if not start or not items:
         return {"state": "scheduled", "current_item": None, "next_item": items[0] if items else None, "item_delta": 0, "overall_delta": 0, **timing_context}
     elapsed = int((now - start).total_seconds())
+    if chosen_time:
+        # During a scheduled service, discard timestamps from other runs.
+        # An implied origin accounts for pre-service rows and late items.
+        end = parse_time(chosen_time.get("ends_at")) or start + timedelta(seconds=int(plan.get("planned_length") or 0))
+        grace = timedelta(minutes=30)
+        if start - grace <= now <= end + grace:
+            scheduled_starts = [when for row in plan.get("times") or [] if (when := parse_time(row.get("starts_at")))]
+            for item in items:
+                stamp = parse_time(item.get("live_start_at"))
+                if not stamp:
+                    continue
+                origin = stamp - timedelta(seconds=item["starts_after"])
+                if stamp > now or abs(origin - start) > grace or any(
+                    abs(origin - other) < abs(origin - start) for other in scheduled_starts
+                ):
+                    item["live_start_at"] = item["live_end_at"] = None
     # Services LIVE is also used for rehearsals, which can happen hours or
     # days before the first scheduled service. An open LIVE item must win over
     # the wall-clock schedule or the timing bar incorrectly stays at 0:00.

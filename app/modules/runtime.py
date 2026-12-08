@@ -68,8 +68,7 @@ class RuntimeService:
         self._prodmesh_client: ProdMeshRTAClient | None = None
         self._prodmesh_key: tuple[Any, ...] | None = None
         self._last_prodmesh_report_at = 0.0
-        self._behringer_client: BehringerClient | None = None
-        self._behringer_key: tuple[Any, ...] | None = None
+        self._console_clients: dict[str, tuple[tuple, BehringerClient]] = {}
         self.module_updates = ModulePackageManager(store.path.parent)
         self.prodmesh_host = HostedProdMeshRTA()
         self.media_cache = PlanningCenterMediaCache(store.path)
@@ -79,21 +78,59 @@ class RuntimeService:
     def reload_module(self, module_id: str) -> None:
         """Drop cached clients so an updated module is used on the next poll."""
         if module_id == "behringer-mixer":
-            if self._behringer_client is not None and hasattr(self._behringer_client, "close"):
-                self._behringer_client.close()
-            self._behringer_client = None
-            self._behringer_key = None
+            for _, client in self._console_clients.values():
+                if hasattr(client, "close"):
+                    client.close()
+            self._console_clients.clear()
+
+    @staticmethod
+    def console_settings(settings, console_id):
+        if not console_id or console_id == "default":
+            return {**settings, "id": "default"}
+        return next(({**row, "enabled": bool(settings.get("enabled") and row.get("enabled", True))}
+                     for row in settings.get("consoles", []) if row["id"] == console_id), None)
 
     def behringer_client(self, settings: dict[str, Any]) -> BehringerClient:
+        identifier = settings.get("id") or "default"
         key = tuple(settings.get(k) for k in ("enabled", "model", "host", "port", "midi_channel"))
-        if self._behringer_client is None or self._behringer_key != key:
-            if self._behringer_client is not None and hasattr(self._behringer_client, "close"):
-                self._behringer_client.close()
-            client_type = self.module_updates.load_class(
-                "behringer-mixer", "behringer.py", "BehringerClient", BehringerClient
-            )
-            self._behringer_client, self._behringer_key = client_type(settings), key
-        return self._behringer_client
+        cached = self._console_clients.get(identifier)
+        if cached and cached[0] == key:
+            return cached[1]
+        if cached and hasattr(cached[1], "close"):
+            cached[1].close()
+        client_type = self.module_updates.load_class(
+            "behringer-mixer", "behringer.py", "BehringerClient", BehringerClient
+        )
+        client = client_type(settings)
+        self._console_clients[identifier] = key, client
+        return client
+
+    async def _poll_consoles(self, settings, strips):
+        groups = {}
+        for strip in strips:
+            groups.setdefault(strip.get("console_id") or "default", []).append(strip)
+
+        async def poll(identifier, rows):
+            selected = self.console_settings(settings, identifier)
+            if selected is None:
+                return {"connected": False, "error": "Console was removed", "strips": rows}
+            try:
+                client = self.behringer_client(selected)
+                if client.configured:
+                    return await client.status(rows)
+            except Exception as exc:
+                return {"connected": False, "error": str(exc), "strips": rows}
+            return {"connected": False, "error": "Console is not configured", "strips": rows}
+
+        results = await asyncio.gather(*(poll(key, rows) for key, rows in groups.items()))
+        return {
+            "connected": any(result.get("connected") for result in results),
+            "strips": [
+                {**strip, "read_only": bool(result.get("read_only") or strip.get("read_only")),
+                 "error": strip.get("error") or result.get("error")}
+                for result in results for strip in result.get("strips", [])
+            ],
+        }
 
     @staticmethod
     def _manual_service_time_id(config: dict[str, Any], service: dict[str, Any] | None) -> str:
@@ -195,8 +232,7 @@ class RuntimeService:
                 await self._task
             except asyncio.CancelledError:
                 pass
-        if self._behringer_client is not None and hasattr(self._behringer_client, "close"):
-            self._behringer_client.close()
+        self.reload_module("behringer-mixer")
         if self._propresenter_client is not None:
             await self._propresenter_client.close()
             self._propresenter_client = None
@@ -276,6 +312,11 @@ class RuntimeService:
             demo["planning_center_live"] = {"enabled": bool((config.get("planning_center", {}).get("live_from_propresenter") or {}).get("enabled")), "state": "demo", "message": "Services LIVE automation is available when demonstration data is off"}
             demo["restream"] = {"connected": False, "status": "offline", "title": "Restream monitoring is unavailable in demo mode", "destinations": []}
             demo["livestreams"] = [{**self._public_stream_source(source), "label": source.get("label") or str(source.get("provider") or "Stream").title(), "live": False, "status": "demo", "checked": False} for source in configured_stream_sources]
+            mixer = config.get("behringer") or {}
+            demo["audio_consoles"] = [
+                {"id": "default", "name": "Default console", "model": mixer.get("model", "x32")},
+                *[{key: row.get(key) for key in ("id", "name", "model")} for row in mixer.get("consoles", [])],
+            ]
             demo["behringer"] = self._demo_behringer(configured_behringer_strips)
             for index, mic in enumerate(demo.get("mics", [])):
                 if mic.get("online"):
@@ -310,14 +351,14 @@ class RuntimeService:
         elif not self._prodmesh_client.configured:
             next_state["prodmesh_rta"] = {"connected": False, "error": "ProdMesh RTA is not enabled"}
         behringer_settings = config.get("behringer", {})
-        self.behringer_client(behringer_settings)
+        next_state["audio_consoles"] = [
+            {"id": "default", "name": "Default console", "model": behringer_settings.get("model", "x32")},
+            *[{key: row.get(key) for key in ("id", "name", "model")} for row in behringer_settings.get("consoles", [])],
+        ]
         behringer_due = clock - self._last_refresh["behringer"] >= max(.12, float(behringer_settings.get("refresh_seconds") or .2))
-        if self._behringer_client.configured and configured_behringer_strips and (force or behringer_due):
+        if force or behringer_due:
             self._last_refresh["behringer"] = clock
-            try: next_state["behringer"] = await self._behringer_client.status(configured_behringer_strips)
-            except Exception as exc: next_state["behringer"] = {"connected": False, "error": str(exc), "strips": []}
-        elif not self._behringer_client.configured:
-            next_state["behringer"] = {"connected": False, "error": "Behringer mixer is not enabled", "strips": []}
+            next_state["behringer"] = await self._poll_consoles(behringer_settings, configured_behringer_strips)
         propresenter_settings = config.get("propresenter", {})
         propresenter_key = (
             bool(propresenter_settings.get("enabled")),
@@ -987,16 +1028,32 @@ class RuntimeService:
             self._rehearsal_clock = {}
             return
         current_start = live.get("current_live_start_at")
-        for item in service.get("items") or []:
+        manual_id = self._manual_service_time_id(state, service)
+        chosen = selected_service_time(service, manual_id=manual_id)
+        chosen_id = str((chosen or {}).get("id") or "")
+        state["people"] = people_for_service_time(service.get("people") or [], chosen_id)
+        # Apply the current LIVE response to a copy so one service's item
+        # timestamps never get written back into the shared plan.
+        live_plan = deepcopy(service)
+        for item in live_plan.get("items") or []:
+            matching_time = next((row for row in item.get("service_times") or []
+                                  if str(row.get("plan_time_id") or "") == chosen_id), None)
+            entry = matching_time if matching_time is not None else item
             if str(item.get("id")) == current_id:
                 if current_start:
-                    item["live_start_at"] = current_start
-                item["live_end_at"] = live.get("current_live_end_at")
-            elif item.get("live_start_at") and not item.get("live_end_at") and current_start:
-                item["live_end_at"] = current_start
-        timing = calculate_timing(service, service_time_id=str((state.get("timing") or {}).get("service_time_id") or ""))
+                    entry["live_start_at"] = current_start
+                entry["live_end_at"] = live.get("current_live_end_at")
+            elif entry.get("live_start_at") and not entry.get("live_end_at") and current_start:
+                entry["live_end_at"] = current_start
+        timing = calculate_timing(live_plan, service_time_id=manual_id)
         visible_items = timing.get("service_items") or service.get("items") or []
         current_index = next((index for index, item in enumerate(visible_items) if str(item.get("id")) == current_id), -1)
+        if current_index >= 0 and current_start and not parse_time(visible_items[current_index].get("live_start_at")):
+            # The timestamp was rejected for this service. Keep the scheduled
+            # item instead of highlighting the previous service's LIVE item.
+            self._rehearsal_clock = {}
+            state["timing"] = timing
+            return
         if current_index >= 0:
             timing["current_item"] = visible_items[current_index]
             timing["next_item"] = visible_items[current_index + 1] if current_index + 1 < len(visible_items) else None
@@ -1259,7 +1316,7 @@ class RuntimeService:
                 for strip in (widget.get("settings") or {}).get("strips") or []:
                     strip_id = str(strip.get("id") or "").strip()
                     if strip_id:
-                        signature = f"{strip_id}:{strip.get('kind')}:{strip.get('number')}:{strip.get('target_bus')}"
+                        signature = f"{strip.get('console_id') or 'default'}:{strip_id}:{strip.get('kind')}:{strip.get('number')}:{strip.get('target_bus')}"
                         strips[signature] = strip
         return list(strips.values())
 

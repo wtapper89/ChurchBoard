@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.14
+
+- Replace the outdated personal access token instructions in the Planning Center Services module dialog with the shared OAuth setup steps. Fix **Read setup instructions** to open the current guide.
+
 ## 2.0.13
 
 - Make shared Planning Center OAuth the default. Use **Connect Planning Center** to authorize Services with the ChurchBoard app in your organization.

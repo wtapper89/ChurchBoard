@@ -148,7 +148,9 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("PRIVATE BETA", page.text)
         catalog = self.client.get("/api/modules")
         self.assertEqual(catalog.status_code, 200)
-        self.assertIn("planning-center", {item["id"] for item in catalog.json()["items"]})
+        planning_center = {item["id"]: item for item in catalog.json()["items"]}["planning-center"]
+        self.assertEqual(planning_center["setup"][0]["title"], "Connect with OAuth")
+        self.assertEqual(planning_center["documentation"], "https://github.com/wtapper89/ChurchBoard/blob/main/docs/PLANNING_CENTER.md")
         installed = self.client.post("/api/modules/services-live-bridge/install")
         self.assertEqual(installed.status_code, 200)
         items = {item["id"]: item for item in installed.json()["items"]}

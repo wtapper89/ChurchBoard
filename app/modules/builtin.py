@@ -32,11 +32,12 @@ BUILTIN_MODULES = [
         ],
         "pages": [{"id": "producer-service", "name": "Producer service", "path": "/producer"}],
         "setup": [
-            {"title": "Create a dedicated account", "text": "Create a Planning Center user for ChurchBoard and grant only the Services and People access it needs."},
-            {"title": "Create a personal access token", "text": "Copy the Application ID and Secret into this module's configuration."},
-            {"title": "Choose service types", "text": "Test the connection, then select the service types ChurchBoard should open automatically."},
+            {"title": "Connect with OAuth", "text": "OAuth is Planning Center’s preferred method for integrations like ChurchBoard. Choose OAuth (recommended) and click Connect Planning Center."},
+            {"title": "Approve Services access", "text": "Sign in with a Planning Center account that can access the Services plans you want to display, then approve ChurchBoard."},
+            {"title": "Choose service types", "text": "Choose Save & test connection, select the service types ChurchBoard should open automatically, and save your settings."},
+            {"title": "Migrate an existing token connection", "text": "ChurchBoard is phasing out personal access token support. Follow the OAuth steps above to switch your existing connection."},
         ],
-        "configuration_path": "/modules#planning-center", "documentation": "/docs/PLANNING_CENTER.md", "frontend": {"renderer": "legacy-adapter"},
+        "configuration_path": "/modules#planning-center", "documentation": "https://github.com/wtapper89/ChurchBoard/blob/main/docs/PLANNING_CENTER.md", "frontend": {"renderer": "legacy-adapter"},
     },
     {
         "id": "propresenter", "name": "ProPresenter", "vendor": "Renewed Vision", "version": "2.1.0",

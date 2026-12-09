@@ -20,7 +20,10 @@ class ApiTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         os.environ["CHURCHBOARD_DATA_FILE"] = os.path.join(self.directory.name, "churchboard.json")
         self.client_context = TestClient(app)
-        self.client = self.client_context.__enter__()
+        # API tests set their own runtime state. The background poller can
+        # replace those fixtures with demo or live state between requests.
+        with patch("app.main.RuntimeService.start", new_callable=AsyncMock):
+            self.client = self.client_context.__enter__()
 
     def tearDown(self):
         self.client_context.__exit__(None, None, None)

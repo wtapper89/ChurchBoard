@@ -661,10 +661,72 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(released.status_code, 200)
         self.assertFalse(released.json()["service_control"]["active"])
 
+    def test_managed_planning_center_connect_and_disconnect(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        root = "/api/integrations/planning-center/"
+        with patch("app.main.MANAGED_CLIENT_ID", "shared-id"):
+            result = self.client.post(root + "managed/start").json()
+        query = parse_qs(urlsplit(result["url"]).query)
+        self.assertEqual(query["redirect_uri"], ["https://auth.churchboard.online/"])
+        self.assertEqual(query["client_id"], ["shared-id"])
+        token = {"access_token": "access", "refresh_token": "refresh", "expires_at": 9999999999}
+        with patch("app.main.exchange_token", new_callable=AsyncMock, return_value=token) as exchange:
+            finish = root + "managed/finish"
+            self.assertEqual(self.client.post(finish, json={"state": "invalid", "code": "code"}).status_code, 400)
+            payload = {"state": result["state"], "code": "code"}
+            self.assertEqual(self.client.post(finish, json=payload).json(), {"connected": True})
+            self.assertEqual(self.client.post(finish, json=payload).status_code, 400)
+            self.assertEqual(exchange.call_args.args, ({"oauth_managed": True},))
+        settings = self.client.get("/api/settings").json()
+        self.assertNotIn("oauth_managed", settings["planning_center"])
+        self.assertNotIn("oauth_token", settings["planning_center"])
+        self.assertEqual(settings["planning_center"]["oauth_connection_type"], "shared")
+        self.assertEqual(self.client.put("/api/settings", json=settings).status_code, 200)
+        with patch("app.main.revoke_token", new_callable=AsyncMock) as revoke:
+            self.assertEqual(self.client.post(root + "disconnect").json(), {"connected": False, "revoked": True})
+            self.assertTrue(revoke.call_args.args[0]["oauth_managed"])
+        self.assertFalse(self.client.get("/api/settings").json()["planning_center"]["oauth_connected"])
+
+    def test_planning_center_oauth_keeps_legacy_until_success_and_redacts_tokens(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        settings = self.client.get("/api/settings").json()
+        self.assertEqual(settings["planning_center"]["auth_mode"], "oauth")
+        store = self.client.app.state.store
+        data = store.load()
+        data["settings"]["planning_center"].update(
+            enabled=True, application_id="legacy-id", secret="legacy-secret", oauth_client_id="oauth-id",
+        )
+        store.save(data)
+        self.assertEqual(self.client.get("/api/settings").json()["planning_center"]["auth_mode"], "pat")
+        flow = "/api/integrations/planning-center/"
+        response = self.client.post(flow + "connect")
+        query = parse_qs(urlsplit(response.json()["url"]).query)
+        self.assertEqual(query["scope"], ["services"])
+        self.assertEqual(query["code_challenge_method"], ["S256"])
+        self.assertEqual(self.client.get(flow + "callback", params={"state": "other", "code": "code"}).status_code, 400)
+        self.assertEqual(store.public_settings()["planning_center"]["auth_mode"], "pat")
+        token = {"access_token": "access", "refresh_token": "refresh", "expires_at": 9999999999}
+        with patch("app.main.exchange_token", new_callable=AsyncMock, return_value=token) as exchange:
+            params = {"state": query["state"][0], "code": "code"}
+            self.assertEqual(self.client.get(flow + "callback", params=params, follow_redirects=False).status_code, 303)
+            self.assertEqual(self.client.get(flow + "callback", params=params).status_code, 400)
+            self.assertTrue(exchange.call_args.kwargs["code_verifier"])
+        public = self.client.get("/api/settings").json()
+        self.assertEqual(public["planning_center"]["auth_mode"], "oauth")
+        self.assertTrue(public["planning_center"]["oauth_connected"])
+        self.assertEqual(public["planning_center"]["oauth_connection_type"], "custom")
+        self.assertNotIn("oauth_token", public["planning_center"])
+        self.assertEqual(self.client.put("/api/settings", json=public).status_code, 200)
+        saved = store.load()["settings"]["planning_center"]
+        self.assertEqual(saved["secret"], "legacy-secret")
+        self.assertEqual(saved["oauth_token"], token)
+
     def test_planning_center_test_requires_saved_credentials(self):
         response = self.client.post("/api/integrations/planning-center/test")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Application ID", response.json()["detail"])
+        self.assertIn("Connect Planning Center with OAuth", response.json()["detail"])
 
     def test_restream_connect_requires_saved_client_credentials(self):
         response = self.client.get("/api/integrations/restream/connect", follow_redirects=False)

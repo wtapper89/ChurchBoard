@@ -7,6 +7,8 @@ from typing import Any
 import httpx
 
 
+from app.modules.planning_center_oauth import USER_AGENT, access_token, auth_mode
+
 API_ROOT = "https://api.planningcenteronline.com/services/v2"
 
 
@@ -198,22 +200,32 @@ def people_for_service_time(people: list[dict[str, Any]], service_time_id: str |
 
 
 class PlanningCenterClient:
-    def __init__(self, settings: dict[str, Any]):
+    def __init__(self, settings: dict[str, Any], store=None):
         self.settings = settings
+        self.store = store
         self.auth = (str(settings.get("application_id", "")), str(settings.get("secret", "")))
 
     @property
     def configured(self) -> bool:
+        if auth_mode(self.settings) == "oauth":
+            return bool(self.settings.get("enabled") and self.store and (self.settings.get("oauth_token") or {}).get("refresh_token"))
         return bool(self.settings.get("enabled") and all(self.auth))
 
+    async def _connection(self):
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        if auth_mode(self.settings) == "oauth":
+            headers["Authorization"] = f"Bearer {await access_token(self.store)}"
+            return httpx.AsyncClient(timeout=12, headers=headers)
+        return httpx.AsyncClient(auth=self.auth, timeout=12, headers=headers)
+
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        async with httpx.AsyncClient(auth=self.auth, timeout=12, headers={"Accept": "application/json"}) as client:
+        async with await self._connection() as client:
             response = await client.get(f"{API_ROOT}{path}", params=params)
             response.raise_for_status()
             return response.json()
 
     async def _post(self, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        async with httpx.AsyncClient(auth=self.auth, timeout=12, headers={"Accept": "application/json"}) as client:
+        async with await self._connection() as client:
             response = await client.post(f"{API_ROOT}{path}", json=payload)
             response.raise_for_status()
             return response.json() if response.content else {}

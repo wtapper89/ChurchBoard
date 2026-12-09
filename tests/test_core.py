@@ -287,6 +287,23 @@ class DashboardTests(unittest.TestCase):
             Dashboard(id="bad", name="Bad", slug="bad", background_color="red", widgets=[])
 
 
+class PlanningCenterOAuthTests(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_refresh_persists_rotated_credentials_once(self):
+        from app.modules.planning_center_oauth import access_token
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = ConfigStore(Path(directory) / "state.json")
+            data = store.load()
+            data["settings"]["planning_center"].update(enabled=True, auth_mode="oauth",
+                oauth_client_id="app", oauth_token={"refresh_token": "old", "expires_at": 0})
+            store.save(data)
+            updated = {"access_token": "new", "refresh_token": "rotated", "expires_at": 9999999999}
+            with patch("app.modules.planning_center_oauth.exchange_token", new_callable=AsyncMock, return_value=updated) as refresh:
+                self.assertEqual(await asyncio.gather(access_token(store), access_token(store)), ["new", "new"])
+                refresh.assert_awaited_once()
+            self.assertEqual(store.load()["settings"]["planning_center"]["oauth_token"], updated)
+
+
 class PlanningCenterTests(unittest.TestCase):
     def test_consolidate_people_keeps_one_person_and_all_positions_in_plan_order(self):
         people = consolidate_people([

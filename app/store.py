@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import asyncio
 import threading
 from copy import deepcopy
 from pathlib import Path
@@ -107,6 +108,7 @@ class ConfigStore:
     def __init__(self, path: Path):
         self.path = path
         self._lock = threading.RLock()
+        self.planning_center_oauth_lock = asyncio.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.exists():
             self.save(default_data())
@@ -210,6 +212,12 @@ class ConfigStore:
         pc = settings.get("planning_center", {})
         pc["secret_configured"] = bool(pc.get("secret"))
         pc["secret"] = ""
+        managed_oauth = pc.pop("oauth_managed", False)
+        pc["oauth_connected"] = bool((pc.pop("oauth_token", None) or {}).get("refresh_token"))
+        pc["oauth_connection_type"] = ("shared" if managed_oauth else "custom") if pc["oauth_connected"] else None
+        pc["oauth_client_secret_configured"] = bool(pc.pop("oauth_client_secret", None))
+        if not pc.get("auth_mode"):
+            pc["auth_mode"] = "pat" if pc.get("application_id") and pc["secret_configured"] else "oauth"
         restream = settings.get("restream", {})
         restream["access_token_configured"] = bool(restream.get("access_token"))
         restream["client_secret_configured"] = bool(restream.get("client_secret"))

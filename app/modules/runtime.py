@@ -75,6 +75,11 @@ class RuntimeService:
         self.ndi = NDIRuntime()
         self.intercom = HostedIntercomServer(store.path)
 
+    def planning_center_client(self, settings):
+        if settings.get("auth_mode") == "oauth":
+            return PlanningCenterClient(settings, store=self.store)
+        return PlanningCenterClient(settings)
+
     def reload_module(self, module_id: str) -> None:
         """Drop cached clients so an updated module is used on the next poll."""
         if module_id == "behringer-mixer":
@@ -451,7 +456,7 @@ class RuntimeService:
                 next_state["proclaim"] = status
             except Exception as exc:
                 next_state["proclaim"] = {"connected": False, "on_air": False, "error": str(exc), "current": {}, "next": {}, "ndi_source_name": str(proclaim_settings.get("ndi_source_name") or "")}
-        pc = PlanningCenterClient(config.get("planning_center", {}))
+        pc = self.planning_center_client(config.get("planning_center", {}))
         if self._planning_center_detail_task is not None and self._planning_center_detail_task.done():
             try:
                 detail = self._planning_center_detail_task.result()
@@ -1135,7 +1140,7 @@ class RuntimeService:
         live_settings = config.get("planning_center", {}).get("live_from_propresenter") or {}
         service = self.state.get("service") or {}
         if live_settings.get("enabled") and not config.get("demo_mode") and service.get("id"):
-            pc = PlanningCenterClient(config.get("planning_center", {}))
+            pc = self.planning_center_client(config.get("planning_center", {}))
             try:
                 live = await pc.live_status(service, create=action == "take")
                 if not live:

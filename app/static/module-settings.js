@@ -1,4 +1,5 @@
 let moduleSettingsData=null;
+let managedPlanningCenter=false;
 let startupBoards=[];
 let modulePositionTeams=[];
 let moduleMicRows=[];
@@ -81,10 +82,13 @@ function renderPlaceholderPreview(){
 function collectSettings(root){
   collectExtraConsoles(root);
   root.querySelectorAll("[data-setting]").forEach(input=>{
+    if(input.closest("[data-pco-mode][hidden]"))return;
     let value=input.type==="checkbox"?input.checked:input.value;
     if(input.type==="number")value=Number(value);
     setSetting(input.dataset.setting,value);
   });
+  const planningCenterMethod=root.querySelector("[data-pco-method]");
+  if(planningCenterMethod)setSetting("planning_center.auth_mode",planningCenterMethod.value==="pat"?"pat":"oauth");
   const partyLines=root.querySelector("[data-party-lines]");
   if(partyLines)setSetting("intercom.party_lines",partyLines.value.split("\n").map(name=>name.trim()).filter(Boolean).map((name,index)=>({id:name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||`line-${index+1}`,name})));
   const serviceTypes=root.querySelectorAll("[data-service-type]");
@@ -104,7 +108,7 @@ function collectSettings(root){
 
 function cleanSettingsPayload(){
   const payload=structuredClone(moduleSettingsData);
-  for(const [section,names] of Object.entries({planning_center:["secret_configured"],prodmesh_rta:["engine_status"],restream:["client_secret_configured","access_token_configured"],obs:["password_configured"],lighting:["password_configured"],intercom:["api_key_configured","api_secret_configured","server_status","server_ports"]}))for(const name of names)delete payload[section]?.[name];
+  for(const [section,names] of Object.entries({planning_center:["secret_configured","oauth_connected","oauth_connection_type","oauth_client_secret_configured"],prodmesh_rta:["engine_status"],restream:["client_secret_configured","access_token_configured"],obs:["password_configured"],lighting:["password_configured"],intercom:["api_key_configured","api_secret_configured","server_status","server_ports"]}))for(const name of names)delete payload[section]?.[name];
   return payload;
 }
 
@@ -120,7 +124,35 @@ async function saveModuleSettings(root,status,message="Saved"){
 function planningCenterMarkup(){
   const pc=moduleSettingsData.planning_center||{},selected=new Set((pc.service_type_ids||[]).map(String));
   const serviceTypes=(pc.service_types||[]).map(item=>`<label class="check"><input data-service-type type="checkbox" value="${escapeHtml(item.id)}" ${selected.has(String(item.id))?"checked":""}> ${escapeHtml(item.name)}</label>`).join("")||'<p class="hint">Save and test the connection to load service types.</p>';
-  return `${toggle("Enable Planning Center","planning_center.enabled")}${field("Application ID","planning_center.application_id")}${field("Personal access token secret","planning_center.secret",{type:"password",secret:true,placeholder:"Leave blank to keep the saved secret"})}<div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="planning-center">Save &amp; test connection</button><span class="hint">${pc.secret_configured?"Token saved":""}</span></div><h4>Service types ChurchBoard may activate</h4><div class="service-types">${serviceTypes}</div><div class="module-form-columns three">${field("Open days before","planning_center.open_days_before",{type:"number",min:0,max:30})}${field("Open hours before","planning_center.open_hours_before",{type:"number",min:0,max:48})}${field("Close hours after","planning_center.close_hours_after",{type:"number",min:0,max:48})}</div>`;
+  const activeMethod=pc.auth_mode==="pat"?"pat":pc.oauth_connection_type;
+  const method=activeMethod||"shared";
+  const disconnect='<button class="button secondary" type="button" data-disconnect-pco>Disconnect OAuth</button>';
+  return `${toggle("Enable Planning Center","planning_center.enabled")}
+    <label>Connection method<select data-pco-method>
+      <option value="shared" ${method==="shared"?"selected":""}>OAuth (recommended)</option>
+      <option value="pat" ${method==="pat"?"selected":""}>Personal access token (legacy)</option>
+      <option value="custom" ${method==="custom"?"selected":""}>Use your own OAuth (developer only)</option>
+    </select></label>
+    <div data-pco-mode="shared" ${method==="shared"?"":"hidden"}>
+      <p class="hint">OAuth is Planning Center’s preferred method for integrations like ChurchBoard. Click Connect Planning Center, sign in with an account that can access your Services plans, and approve access. Then save and test the connection to load your service types.</p>
+      ${managedPlanningCenter?`<button class="button" type="button" data-connect-managed-pco>${activeMethod==="shared"?"Reconnect Planning Center":"Connect Planning Center"}</button>`:'<p class="hint">Shared OAuth is unavailable on this installation.</p>'}
+      ${activeMethod==="shared"?disconnect:""}
+    </div>
+    <div data-pco-mode="pat" ${method==="pat"?"":"hidden"}>
+      <p class="hint">ChurchBoard is phasing out personal access token support. If you already use a token, switch to OAuth when you’re ready to migrate.</p>
+      ${field("Application ID","planning_center.application_id")}
+      ${field("Personal access token secret","planning_center.secret",{type:"password",secret:true,placeholder:"Leave blank to keep the saved secret"})}
+    </div>
+    <div data-pco-mode="custom" ${method==="custom"?"":"hidden"}>
+      <p class="hint">Register your own OAuth app in the Planning Center developer portal and add the exact callback URL below. Enter your app’s Client ID and any required Client Secret, then connect from this same ChurchBoard address.</p>
+      <label>Callback URL<input readonly value="${escapeHtml(location.origin)}/api/integrations/planning-center/callback"></label>
+      ${field("OAuth Client ID","planning_center.oauth_client_id")}
+      ${field("OAuth Client Secret","planning_center.oauth_client_secret",{type:"password",secret:true,hint:"Required for confidential OAuth apps. Leave blank for a public app."})}
+      <button class="button secondary" type="button" data-connect-pco>${activeMethod==="custom"?"Reconnect Planning Center":"Connect with Planning Center"}</button>
+      ${activeMethod==="custom"?disconnect:""}
+    </div>
+    <div class="module-inline-actions"><button class="button secondary" type="button" data-module-test="planning-center">Save &amp; test connection</button></div>
+    <h4>Service types ChurchBoard may activate</h4><div class="service-types">${serviceTypes}</div><div class="module-form-columns three">${field("Open days before","planning_center.open_days_before",{type:"number",min:0,max:30})}${field("Open hours before","planning_center.open_hours_before",{type:"number",min:0,max:48})}${field("Close hours after","planning_center.close_hours_after",{type:"number",min:0,max:48})}</div>`;
 }
 
 function moduleConfigurationMarkup(module){
@@ -193,6 +225,10 @@ function collectWireless(){
 
 async function openModuleSettings(module){
   await ensureModuleSettings();
+  if(module.id==="planning-center"){
+    try{managedPlanningCenter=(await api("/api/integrations/planning-center/managed")).available}
+    catch(error){managedPlanningCenter=false}
+  }
   if(["mics","behringer-mixer"].includes(module.id))try{modulePositionTeams=(await api("/api/integrations/planning-center/catalog")).items||[]}catch(error){modulePositionTeams=[]}
   if(module.id==="behringer-mixer"){
     const consoles=monitorConsoles().filter(row=>row.id==="default"?settingAt("behringer.host"):(settingAt("behringer.consoles")||[]).some(item=>item.id===row.id&&item.host));
@@ -237,8 +273,47 @@ document.querySelector("#core-settings-fields").addEventListener("click",event=>
 });
 document.querySelector("#core-settings-save").addEventListener("click",async()=>{const status=document.querySelector("#core-settings-status");try{await ensureModuleSettings();await saveModuleSettings(document.querySelector("#core-settings-fields"),status,"Core settings saved. Restart ChurchBoard if you changed server options.")}catch(error){status.textContent=error.message}});
 document.querySelector("#module-configuration").addEventListener("input",event=>{const row=event.target.closest("[data-module-mic]"),field=event.target.dataset.micField;if(!row||!field)return;const mic=moduleMicRows.find(item=>item.id===row.dataset.moduleMic);if(mic){mic[field]=field==="channel"?Number(event.target.value)||1:event.target.value;if(field==="manufacturer")row.outerHTML=moduleMicMarkup(mic)}});
+document.querySelector("#module-configuration").addEventListener("change",event=>{
+  if(!event.target.matches("[data-pco-method]"))return;
+  for(const panel of event.currentTarget.querySelectorAll("[data-pco-mode]")){
+    panel.hidden=panel.dataset.pcoMode!==event.target.value;
+  }
+});
 document.querySelector("#module-configuration").addEventListener("change",event=>{if(event.target.dataset.consoleField==="model"){event.target.closest("[data-extra-console]").querySelector('[data-console-field="port"]').value=consolePorts[event.target.value]}if(event.target.dataset.setting==="prodmesh_rta.mode"){collectSettings(event.currentTarget);openModuleSettings({id:"prodmesh-rta"});return}if(event.target.dataset.setting==="behringer.model"){const port=event.currentTarget.querySelector('[data-setting="behringer.port"]');if(port&&["10023","2223","51325","51328","49280",""] .includes(port.value))port.value=({wing:"2223",avantis:"51325",dlive:"51325",sq:"51325",yamaha:"49280"}[event.target.value]||"10023")}});
 document.querySelector("#module-configuration").addEventListener("change",async event=>{if(!event.target.matches("[data-mic-photo]"))return;const row=event.target.closest("[data-module-mic]"),mic=moduleMicRows.find(item=>item.id===row?.dataset.moduleMic),file=event.target.files?.[0];if(!mic||!file)return;if(file.size>3*1024*1024){document.querySelector("#module-configuration-status").textContent="Photos must be 3 MB or smaller.";event.target.value="";return}try{mic.default_photo=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)});row.outerHTML=moduleMicMarkup(mic)}catch(error){document.querySelector("#module-configuration-status").textContent="Could not read that photo."}});
+async function connectManagedPlanningCenter(status, button){
+  const popup=window.open("about:blank","_blank","popup");
+  if(!popup)throw new Error("Allow pop-ups for ChurchBoard and try again.");
+  button.disabled=true;
+  let listener, timeout, closed;
+  try{
+    const flow=await api("/api/integrations/planning-center/managed/start",{method:"POST"});
+    const message=await new Promise((resolve,reject)=>{
+      listener=event=>{
+        if(event.source===popup&&event.origin===flow.callback_origin&&
+           event.data?.type==="churchboard-pco"&&event.data.state===flow.state&&typeof event.data.code==="string")resolve(event.data);
+      };
+      window.addEventListener("message",listener);
+      timeout=setTimeout(()=>reject(new Error("Planning Center sign-in expired.")),600000);
+      // Give the queued result from the callback time to arrive before treating a close as cancellation.
+      closed=setInterval(()=>{if(popup.closed)setTimeout(()=>reject(new Error("Planning Center sign-in was closed.")),400)},500);
+      status.textContent="Complete sign-in in the Planning Center window.";
+      popup.location.replace(flow.url);
+    });
+    const result=await api("/api/integrations/planning-center/managed/finish",{
+      method:"POST",body:JSON.stringify({state:message.state,code:message.code}),
+    });
+    moduleSettingsData=await api("/api/settings");
+    await openModuleSettings({id:"planning-center"});
+    status.textContent=result.connected?"Planning Center connected. Use Save & test connection to load service types.":"Planning Center sign-in cancelled.";
+  }finally{
+    window.removeEventListener("message",listener);
+    clearTimeout(timeout);
+    clearInterval(closed);
+    popup.close();
+    button.disabled=false;
+  }
+}
 document.querySelector("#module-configuration").addEventListener("click",async event=>{
   const root=event.currentTarget,status=document.querySelector("#module-configuration-status"),form=root.querySelector("[data-config-module]");
   if(event.target.closest("[data-add-module-mic]")){const mic={id:`mic-${Date.now().toString(36)}`,name:`Mic ${moduleMicRows.length+1}`,manufacturer:"shure",host:"",port:2202,channel:1,position_key:""};moduleMicRows.push(mic);const manager=root.querySelector(".module-mic-manager");if(manager.querySelector(".empty-row"))manager.innerHTML="";manager.insertAdjacentHTML("beforeend",moduleMicMarkup(mic));return}
@@ -256,6 +331,27 @@ document.querySelector("#module-configuration").addEventListener("click",async e
   const deleteButton=event.target.closest("[data-delete-module-mic]");if(deleteButton){moduleMicRows=moduleMicRows.filter(mic=>mic.id!==deleteButton.closest("[data-module-mic]").dataset.moduleMic);deleteButton.closest("[data-module-mic]").remove();return}
   const removePhoto=event.target.closest("[data-remove-mic-photo]");if(removePhoto){const row=removePhoto.closest("[data-module-mic]"),mic=moduleMicRows.find(item=>item.id===row.dataset.moduleMic);if(mic)mic.default_photo="";row.outerHTML=moduleMicMarkup(mic);return}
   try{
+    const managedButton=event.target.closest("[data-connect-managed-pco]");
+    if(managedButton){await connectManagedPlanningCenter(status,managedButton);return}
+    if(event.target.closest("[data-disconnect-pco]")){
+      const result=await api("/api/integrations/planning-center/disconnect",{method:"POST"});
+      moduleSettingsData=await api("/api/settings");
+      await openModuleSettings({id:"planning-center"});
+      status.textContent=result.revoked?"Planning Center OAuth disconnected.":"Disconnected locally. Remove ChurchBoard under Authorized Apps in Planning Center to revoke access.";
+      return;
+    }
+    if(event.target.closest("[data-connect-pco]")){
+      const previousMode=settingAt("planning_center.auth_mode");
+      const wasEnabled=settingAt("planning_center.enabled");
+      collectSettings(root);
+      setSetting("planning_center.auth_mode",previousMode||"oauth");
+      setSetting("planning_center.enabled",wasEnabled);
+      status.textContent="Opening Planning Center…";
+      moduleSettingsData=await api("/api/settings",{method:"PUT",body:JSON.stringify(cleanSettingsPayload())});
+      const result=await api("/api/integrations/planning-center/connect",{method:"POST"});
+      location.assign(result.url);
+      return;
+    }
     if(event.target.closest("[data-save-module-settings]")){collectSettings(root);if(form.dataset.configModule==="mics")collectWireless();await saveModuleSettings(root,status,"Module settings saved.");await openModuleSettings({id:form.dataset.configModule});status.textContent="Module settings saved.";return}
     if(event.target.closest("[data-prodmesh-open]")){await saveModuleSettings(root,status,"Opening analyzer settings…");const result=await api("/api/integrations/prodmesh-rta/open",{method:"POST"});status.textContent=result.message;return}
     if(event.target.closest("[data-prodmesh-restart]")){await saveModuleSettings(root,status,"Restarting analyzer…");const result=await api("/api/integrations/prodmesh-rta/restart",{method:"POST"});status.textContent=result.message;return}

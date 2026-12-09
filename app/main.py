@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import ipaddress
 import asyncio
+import base64
+import time
 import io
 import json
 import math
@@ -28,13 +30,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import ROOT_DIR, load_config
-from app.auth import AuthManager, password_hash, public_user, require_role, require_user
+from app.auth import SESSION_COOKIE, AuthManager, password_hash, public_user, require_role, require_user
 from app.models import Dashboard, SettingsUpdate
 from app.modules import ModuleRegistry
 from app.modules.updates import ModuleUpdateError
 from app.producer import add_activity, producer_context, save_resource, save_template, set_completion
 from app.modules.runtime import RuntimeService
 from app.modules.spl_reports import SPLReportStore
+from app.modules.planning_center_oauth import MANAGED_CLIENT_ID, MANAGED_ORIGIN, OAUTH_ROOT, exchange_token, revoke_token
 from app.modules.planning_center import PlanningCenterClient
 from app.modules.propresenter import ProPresenterClient
 from app.modules.proclaim import ProclaimClient
@@ -740,6 +743,21 @@ async def update_settings(payload: SettingsUpdate, request: Request) -> dict:
         missing = [label for label, value in (("certificate", server.get("ssl_certfile")), ("private key", server.get("ssl_keyfile"))) if not Path(str(value)).expanduser().is_file()]
         if missing:
             raise HTTPException(400, f"The TLS {' and '.join(missing)} file could not be found")
+    old_pc = data["settings"].get("planning_center", {})
+    pc = settings.setdefault("planning_center", {})
+    for key in ("oauth_token", "oauth_managed", "oauth_connected", "oauth_connection_type", "oauth_client_secret_configured", "secret_configured"):
+        pc.pop(key, None)
+    pc.setdefault("oauth_client_id", old_pc.get("oauth_client_id", ""))
+    if not pc.get("oauth_client_secret"):
+        pc["oauth_client_secret"] = old_pc.get("oauth_client_secret", "")
+    if old_pc.get("oauth_token") and (old_pc.get("oauth_managed") or
+                                      (old_pc.get("oauth_client_id") or "") == pc.get("oauth_client_id")):
+        pc["oauth_token"] = old_pc["oauth_token"]
+        pc["oauth_managed"] = bool(old_pc.get("oauth_managed"))
+    if "auth_mode" not in pc and old_pc.get("auth_mode"):
+        pc["auth_mode"] = old_pc["auth_mode"]
+    if pc.get("auth_mode", "oauth") not in {"oauth", "pat"}:
+        raise HTTPException(400, "Invalid Planning Center authentication method")
     existing_secret = data["settings"].get("planning_center", {}).get("secret", "")
     if not settings.get("planning_center", {}).get("secret"):
         settings.setdefault("planning_center", {})["secret"] = existing_secret
@@ -1300,7 +1318,7 @@ async def get_producer_plans(request: Request) -> dict:
 @app.get("/api/integrations/planning-center/media-tags")
 async def planning_center_media_tags(request: Request) -> dict:
     require_role(request, "admin", "editor")
-    client = PlanningCenterClient(store_from(request).load()["settings"].get("planning_center", {}))
+    client = PlanningCenterClient(store_from(request).load()["settings"].get("planning_center", {}), store=store_from(request))
     if not client.configured:
         raise HTTPException(400, "Connect Planning Center first")
     try:
@@ -1840,12 +1858,166 @@ async def service_control(action: str, request: Request) -> dict:
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.get("/api/integrations/planning-center/managed")
+async def managed_planning_center_available(request: Request) -> dict:
+    require_role(request, "admin")
+    return {"available": bool(MANAGED_CLIENT_ID)}
+
+
+@app.post("/api/integrations/planning-center/managed/start")
+async def start_managed_planning_center(request: Request) -> JSONResponse:
+    from urllib.parse import urlencode
+
+    user = require_role(request, "admin")
+    if not MANAGED_CLIENT_ID:
+        raise HTTPException(503, "Shared Planning Center sign-in is not configured.")
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+    # The browser cookie scopes even installations without local login.
+    pending = getattr(request.app.state, "pco_managed_pending", {})
+    now = time.monotonic()
+    pending = {key: flow for key, flow in pending.items() if flow[0] > now}
+    if len(pending) >= 32:
+        raise HTTPException(429, "Too many pending sign-ins. Try again in a few minutes.")
+    pending[state] = (now + 600, user["id"], request.cookies.get(SESSION_COOKIE), verifier)
+    request.app.state.pco_managed_pending = pending
+    query = urlencode({"client_id": MANAGED_CLIENT_ID, "redirect_uri": MANAGED_ORIGIN + "/",
+                       "state": state, "response_type": "code", "scope": "services",
+                       "code_challenge": challenge, "code_challenge_method": "S256"})
+    response = JSONResponse({"url": f"{OAUTH_ROOT}/authorize?{query}", "state": state,
+                             "callback_origin": MANAGED_ORIGIN}, headers={"Cache-Control": "no-store"})
+    response.set_cookie("churchboard_pco_managed", state, httponly=True, max_age=600,
+                        samesite="strict", secure=request.url.scheme == "https",
+                        path="/api/integrations/planning-center/managed/finish")
+    return response
+
+
+class ManagedPlanningCenterCallback(BaseModel):
+    state: str = Field(max_length=43)
+    code: str = Field(max_length=2048)
+
+
+@app.post("/api/integrations/planning-center/managed/finish")
+async def finish_managed_planning_center(payload: ManagedPlanningCenterCallback, request: Request) -> JSONResponse:
+    user = require_role(request, "admin")
+    pending = getattr(request.app.state, "pco_managed_pending", {})
+    flow = pending.get(payload.state)
+    if (not flow or flow[0] <= time.monotonic()
+            or request.cookies.get("churchboard_pco_managed") != payload.state
+            or flow[1:3] != (user["id"], request.cookies.get(SESSION_COOKIE))):
+        raise HTTPException(400, "This sign-in expired. Start again in Setup.")
+    del pending[payload.state]
+    response = JSONResponse({"connected": bool(payload.code)}, headers={"Cache-Control": "no-store"})
+    response.delete_cookie("churchboard_pco_managed", path="/api/integrations/planning-center/managed/finish")
+    if not payload.code:
+        return response
+    store = store_from(request)
+    async with store.planning_center_oauth_lock:
+        try:
+            token = await exchange_token({"oauth_managed": True}, grant_type="authorization_code",
+                                         code=payload.code, code_verifier=flow[3])
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from None
+        data = store.load()
+        data["settings"]["planning_center"].update(
+            auth_mode="oauth", enabled=True, oauth_managed=True, oauth_token=token
+        )
+        store.save(data)
+    return response
+
+
+@app.post("/api/integrations/planning-center/disconnect")
+async def disconnect_planning_center(request: Request) -> dict:
+    require_role(request, "admin")
+    store = store_from(request)
+    async with store.planning_center_oauth_lock:
+        data = store.load()
+        settings = data["settings"]["planning_center"]
+        token = settings.pop("oauth_token", None) or {}
+        if settings.get("auth_mode") == "oauth":
+            settings["enabled"] = False
+        store.save(data)
+        if refresh := token.get("refresh_token"):
+            try:
+                await revoke_token(settings, refresh)
+            except httpx.HTTPError:
+                return {"connected": False, "revoked": False}
+    return {"connected": False, "revoked": True}
+
+
+PCO_CALLBACK = "/api/integrations/planning-center/callback"
+PCO_STATE_COOKIE = "churchboard_pco_oauth"
+
+
+@app.post("/api/integrations/planning-center/connect")
+async def connect_planning_center(request: Request) -> JSONResponse:
+    from urllib.parse import urlencode
+
+    user = require_role(request, "admin")
+    settings = store_from(request).load()["settings"]["planning_center"]
+    if not settings.get("oauth_client_id"):
+        raise HTTPException(400, "Save the Planning Center OAuth Client ID first")
+    callback = str(request.base_url).rstrip("/") + PCO_CALLBACK
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    pending = getattr(request.app.state, "planning_center_oauth_pending", {})
+    now = time.monotonic()
+    pending = {key: value for key, value in pending.items() if value[0] > now}
+    if len(pending) >= 32:
+        raise HTTPException(429, "Too many pending connections. Try again in a few minutes.")
+    credentials = (settings["oauth_client_id"], settings.get("oauth_client_secret", ""))
+    pending[state] = (now + 600, user["id"], request.cookies.get(SESSION_COOKIE), callback, verifier, credentials)
+    request.app.state.planning_center_oauth_pending = pending
+    challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+    query = urlencode({"client_id": credentials[0], "redirect_uri": callback, "state": state,
+                       "response_type": "code", "scope": "services", "code_challenge": challenge,
+                       "code_challenge_method": "S256"})
+    response = JSONResponse({"url": f"{OAUTH_ROOT}/authorize?{query}"}, headers={"Cache-Control": "no-store"})
+    response.set_cookie(PCO_STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", path=PCO_CALLBACK)
+    return response
+
+
+@app.get(PCO_CALLBACK)
+async def planning_center_callback(request: Request, state: str = "", code: str = "") -> RedirectResponse:
+    user = require_role(request, "admin")
+    pending = getattr(request.app.state, "planning_center_oauth_pending", {})
+    saved = pending.get(state)
+    if (not saved or saved[0] <= time.monotonic() or request.cookies.get(PCO_STATE_COOKIE) != state
+            or saved[1:3] != (user["id"], request.cookies.get(SESSION_COOKIE))):
+        raise HTTPException(400, "Planning Center sign-in expired or did not match this browser. Connect again in Setup.")
+    _, _, _, callback, verifier, credentials = pending.pop(state)
+    response = RedirectResponse("/modules?planning_center=connected#planning-center" if code else "/modules?planning_center=cancelled#planning-center", status_code=303)
+    response.delete_cookie(PCO_STATE_COOKIE, path=PCO_CALLBACK)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if not code:
+        return response
+    store = store_from(request)
+    async with store.planning_center_oauth_lock:
+        settings = store.load()["settings"]["planning_center"]
+        if (settings.get("oauth_client_id"), settings.get("oauth_client_secret", "")) != credentials:
+            raise HTTPException(409, "Planning Center credentials changed. Start the connection again.")
+        try:
+            token = await exchange_token({"oauth_client_id": credentials[0], "oauth_client_secret": credentials[1]},
+                                         grant_type="authorization_code", code=code,
+                                         redirect_uri=callback, code_verifier=verifier)
+        except RuntimeError as exc:
+            raise HTTPException(502, str(exc)) from None
+        data = store.load()
+        current = data["settings"]["planning_center"]
+        if (current.get("oauth_client_id"), current.get("oauth_client_secret", "")) != credentials:
+            raise HTTPException(409, "Planning Center credentials changed. Start the connection again.")
+        current.update(auth_mode="oauth", enabled=True, oauth_managed=False, oauth_token=token)
+        store.save(data)
+    return response
+
+
 @app.post("/api/integrations/planning-center/test")
 async def test_planning_center(request: Request) -> dict:
+    require_role(request, "admin")
     settings = store_from(request).load()["settings"].get("planning_center", {})
-    client = PlanningCenterClient(settings)
+    client = PlanningCenterClient(settings, store=store_from(request))
     if not client.configured:
-        raise HTTPException(400, "Enable Planning Center and save both the Application ID and secret first")
+        raise HTTPException(400, "Connect Planning Center with OAuth or save your legacy token first")
     try:
         service_types = await client.service_types()
     except Exception as exc:
@@ -1929,7 +2101,7 @@ async def planning_center_catalog(request: Request) -> dict:
         ]
         return {"items": teams, "count": 7, "demo": True}
     settings = app_settings.get("planning_center", {})
-    client = PlanningCenterClient(settings)
+    client = PlanningCenterClient(settings, store=store_from(request))
     if not client.configured:
         raise HTTPException(400, "Connect Planning Center in Setup to load teams and positions")
     try:
@@ -1950,7 +2122,7 @@ async def planning_center_people(request: Request) -> dict:
             {"id": "3", "name": "Taylor Brooks", "email": "taylor@example.test", "photo": "/static/demo-people/taylor-brooks.jpg"},
         ]
         return {"items": people, "count": len(people), "demo": True}
-    client = PlanningCenterClient(app_settings.get("planning_center", {}))
+    client = PlanningCenterClient(app_settings.get("planning_center", {}), store=store_from(request))
     if not client.configured:
         raise HTTPException(400, "Connect Planning Center in Setup to match users")
     try:

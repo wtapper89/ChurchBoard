@@ -1,8 +1,19 @@
 # Planning Center setup
 
-ChurchBoard currently connects to Planning Center with a **Personal Access Token (PAT)**. A PAT acts with the permissions of the Planning Center user that created it, so use a deliberately limited account and protect both token values like a password.
+OAuth is Planning Center’s preferred method for integrations like ChurchBoard. ChurchBoard uses it by default and is phasing out support for personal access tokens (PATs). Existing PAT connections can continue during the transition. [Planning Center authentication documentation](https://api.planningcenteronline.com/docs/overview/authentication)
 
-Planning Center's official references are [Getting started with the API](https://api.planningcenteronline.com/docs/overview/getting-started), [Authentication](https://api.planningcenteronline.com/docs/overview/authentication), and [Services permissions](https://pcoservices.zendesk.com/hc/en-us/articles/204261964-Permissions-in-Services).
+## Connect with ChurchBoard OAuth
+
+1. Open **Setup & modules → Planning Center Services** and select **OAuth (recommended)**.
+2. Click **Connect Planning Center**. Sign in to Planning Center with an account that has access to the Services plans your boards need, then approve access to Services.
+3. Back in ChurchBoard, choose **Save & test connection** to load available service types. Select the types you want, set the automatic plan window, and save.
+4. Turn off **Use demonstration data** in Core Settings when you’re ready to display live plans.
+
+ChurchBoard refreshes OAuth tokens automatically. If Planning Center revokes access or the connection expires, return to Setup and click **Reconnect Planning Center**.
+
+### Use your own OAuth app
+
+Developers who manage their own registration can select **Use your own OAuth (developer only)**. Register an app in the [Planning Center developer portal](https://api.planningcenteronline.com/oauth/applications), add the exact callback URL shown in ChurchBoard, and enter the Client ID and any required Client Secret. Click **Connect with Planning Center** from the same ChurchBoard address you registered, including its scheme and port. After approving access, save and test the connection.
 
 ## 1. Prepare a ChurchBoard user
 
@@ -23,27 +34,17 @@ For a shared or permanent installation, the safest arrangement is a dedicated, o
 5. Secure the user with your organization's normal account-recovery and multi-factor-authentication practices.
 6. Record who owns the integration account and review its access periodically.
 
-Planning Center permissions can be scoped by service type. Avoid broad organization-administrator access: ChurchBoard does not need it. If your church does not create dedicated integration users, create the PAT from a stable staff account with the same limited permissions and document who owns it.
+Planning Center permissions can be scoped by service type. Avoid broad organization-administrator access: ChurchBoard does not need it. If your church uses a staff account, choose one with the same limited permissions and document who owns the connection.
 
-## 2. Create a Personal Access Token
+## 2. Migrate an existing personal access token connection
 
-Sign in as the user ChurchBoard will use, then:
+Choose **OAuth (recommended)** and click **Connect Planning Center**. Once sign-in succeeds, save and test the connection and check that your service types and live plans load. Revoke the old token in Planning Center when you’ve confirmed that nothing else uses it.
 
-1. Open Planning Center's [Developer applications page](https://api.planningcenteronline.com/oauth/applications).
-2. Find **Personal Access Tokens** and create a token named clearly, such as `ChurchBoard – Worship Center Mac`.
-3. Copy the token's **Application ID** and **Secret**.
-4. Open **Setup & modules** at `http://127.0.0.1:8040/modules`, then choose the **Planning Center Services** module.
-5. Enable **Planning Center**, paste the Application ID and Secret, and choose **Save & test connection**.
-6. Select the Services service types ChurchBoard should use.
-7. Set the automatic plan-selection window, then save settings.
-
-Never put the secret in screenshots, documentation, chat, source code, or Git. If it is exposed, delete or revoke that PAT in Planning Center and create a replacement. Use a separate PAT for each ChurchBoard installation so one device can be revoked without interrupting the others.
-
-ChurchBoard stores the credential only in its local data directory. Review [security guidance](../SECURITY.md) before exposing ChurchBoard beyond a trusted production network.
+To keep an existing token connection during the transition, select **Personal access token (legacy)** and choose **Save & test connection**. A blank secret field keeps the saved token secret.
 
 ## 3. Prepare teams, positions, and schedules
 
-ChurchBoard's position filters come from the teams and positions available to the token user. The people shown on a board come from the selected plan's scheduled team members—not from the general People directory.
+ChurchBoard's position filters come from the teams and positions available to the connected Planning Center account. The people shown on a board come from the selected plan's scheduled team members—not from the general People directory.
 
 For each plan:
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.13
+
+- Make shared Planning Center OAuth the default. Use **Connect Planning Center** to authorize Services with the ChurchBoard app in your organization.
+- Move custom registrations into **Use your own OAuth (developer only)**, the third connection option. Existing personal access token connections are supported during the migration to OAuth.
+- Add OAuth reconnect and disconnect, automatic token refresh, and a hosted callback for shared sign-in. Update the Planning Center setup and migration instructions.
+
 ## 2.0.12
 
 - Recalculate the active Planning Center service for multi-service plans. Ignore stale LIVE timestamps during the selected service and place leading pre-service and countdown items before the scheduled start.

@@ -8,21 +8,15 @@ Open `http://127.0.0.1:8040/modules`. Keep **Use demonstration data** enabled in
 
 ## 1. Connect Planning Center
 
-ChurchBoard currently uses a Planning Center Personal Access Token.
+OAuth is Planning Center’s preferred method for integrations like ChurchBoard. Existing personal access tokens are supported during ChurchBoard’s transition to OAuth. See the [Planning Center setup guide](PLANNING_CENTER.md) for account permissions, migration, and developer setup.
 
-For a complete walkthrough—including a dedicated integration user, least-privilege roles, creating and protecting the token, profile photos, scheduled positions, and song/item leaders—see **[Planning Center setup](PLANNING_CENTER.md)**.
+1. In **Setup & modules**, open **Planning Center Services** and select **OAuth (recommended)**.
+2. Click **Connect Planning Center**, sign in to your Planning Center account, and approve access to Services.
+3. Choose **Save & test connection** and check each service type ChurchBoard should consider.
+4. Set the automatic plan window. **Open days before** and **Open hours before** determine how early a plan becomes eligible. **Close hours after** determines how long it stays eligible.
+5. Choose **Save settings**.
 
-1. In Planning Center, open the developer Personal Access Token page for the account ChurchBoard should use.
-2. Create a personal token and copy its **Application ID** and **Secret**.
-3. In **Setup & modules**, open **Planning Center Services**, enable it, and paste both values.
-4. Choose **Save & test connection**.
-5. Check each service type ChurchBoard should consider.
-6. Set the automatic plan window:
-   - **Open days before** and **Open hours before** determine how early a plan becomes eligible.
-   - **Close hours after** determines how long a plan stays eligible.
-7. Choose **Save settings**.
-
-The token user needs access to the selected Services plans. Viewer access is a reasonable starting point for a read-only board; Services LIVE control requires Editor access, while taking control from another controller can require Administrator access. Do not grant organization-administrator access just for ChurchBoard.
+The connected account needs access to the selected Services plans. Start with Viewer access for a read-only board. Services LIVE control requires Editor access, and taking control from another controller can require Administrator access for the service type.
 
 The service-type name and ID are saved together. If Planning Center temporarily cannot be reached, ChurchBoard retains the last saved display name instead of replacing it with a blank label.
 

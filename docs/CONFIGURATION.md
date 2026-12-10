@@ -44,7 +44,7 @@ Producer resources can come directly from Planning Center Services Media:
 4. In ChurchBoard, open **Producer → Checklists & resources**.
 5. Under **Planning Center tagged media**, choose a scheduled position and its corresponding media tag, then save.
 
-ChurchBoard shows all media carrying that tag to the person scheduled in the mapped position. Files open in an authenticated viewer inside ChurchBoard rather than redirecting the user to Planning Center. The Planning Center PAT account must have access to those Services Media items.
+ChurchBoard shows all media carrying that tag to the person scheduled in the mapped position. Files open in an authenticated viewer inside ChurchBoard rather than redirecting the user to Planning Center. The connected Planning Center account must have access to those Services Media items.
 
 ### Planning Center sermon notes
 

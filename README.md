@@ -72,23 +72,22 @@ Choose your computer and click its download link:
 
 | Your computer | Download |
 | --- | --- |
-| **Windows 10 or 11** | **[Download the Windows installer (.exe)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Windows-x64-Setup.exe)** |
-| **Mac with Apple silicon** — M1 or newer | **[Download the Apple silicon Mac disk image (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-macOS-arm64.dmg)** |
-| **Mac with an Intel processor** | **[Download the Intel Mac disk image (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-macOS-x86_64.dmg)** |
-| **Ubuntu or Debian Linux** | **[Download the Linux installer (.deb)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Linux-amd64.deb)** |
-| **Other 64-bit desktop Linux** | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Linux-x86_64.tar.gz)** |
+| **Windows 10 or 11** | **[Download the Windows installer (.exe)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Windows-x64-Setup.exe)** |
+| **Mac with Apple silicon** — M1 or newer | **[Download the Apple silicon Mac disk image (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-arm64.dmg)** |
+| **Mac with an Intel processor** | **[Download the Intel Mac disk image (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-x86_64.dmg)** |
+| **Ubuntu or Debian Linux** | **[Download the Linux installer (.deb)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-amd64.deb)** |
+| **Other 64-bit desktop Linux** | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-x86_64.tar.gz)** |
 
 Not sure which Mac you have? Choose **Apple menu → About This Mac**. If it says **Chip**, use Apple silicon. If it says **Processor**, use Intel.
 
 **Raspberry Pi:** jump to the [one-command Raspberry Pi installer](#raspberry-pi).
 
-[View all v2.0.12 downloads and release notes](https://github.com/wtapper89/ChurchBoard/releases/tag/v2.0.12)
+[View the latest downloads and release notes](https://github.com/wtapper89/ChurchBoard/releases/latest)
 
-### What's new in 2.0.12
+### What's new in 2.0.14
 
-- Services LIVE and the Order of Service use the current service's timing on plans with multiple services. Audio/Visual and Person notes are easier to read.
-- Set a board to open fullscreen on a chosen Mac monitor when ChurchBoard launches.
-- Configure multiple audio consoles, map shared sources to their inputs, and recall personal in-ear mixes across positions and consoles.
+- Connect Planning Center Services with OAuth from Setup. The shared sign-in opens Planning Center for approval.
+- The Planning Center module includes the OAuth setup steps and links to the current guide. Existing personal access tokens are supported during the transition.
 
 See the [changelog](CHANGELOG.md) for details.
 
@@ -116,7 +115,7 @@ See [Installation](docs/INSTALLATION.md) for detailed steps, updates, automatic-
 
 ## First-time setup
 
-Open `http://127.0.0.1:8040/modules`, turn off demonstration data in the core settings, then open the Planning Center module to configure it. ChurchBoard stores settings only on the computer running it.
+Open `http://127.0.0.1:8040/modules`, turn off demonstration data in the core settings, then open **Planning Center Services** and choose **Connect Planning Center**. Sign in to Planning Center and approve Services access, then save and test the connection.
 
 ![ChurchBoard integrations setup](docs/screenshots/setup.jpg)
 

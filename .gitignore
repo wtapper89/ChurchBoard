@@ -8,3 +8,5 @@ data/*.log
 build/
 dist/
 website/
+
+/hosting/planning-center/

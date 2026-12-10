@@ -14,14 +14,14 @@ Public dashboards on the primary listener do not require sign-in. Do not expose 
 
 ## Credentials
 
-Planning Center Personal Access Token credentials are stored in ChurchBoard's local data file with owner-restricted permissions. The file is ignored by Git:
+Planning Center OAuth tokens and legacy personal access token credentials are stored in ChurchBoard’s local data file. ChurchBoard restricts file access to its running user where supported and omits the credentials from settings API responses. Git ignores the development data file.
 
 - source/development: `data/churchboard.json`
 - Windows and macOS packaged app: `~/.churchboard/churchboard.json`
 - Linux user installer and Raspberry Pi: the installer's `data` directory
 - Debian package: `/var/lib/churchboard/churchboard.json`
 
-Protect backups of those locations. Revoke the token in Planning Center if a ChurchBoard computer or backup is lost.
+Protect backups of those locations. If a ChurchBoard computer or backup is lost, revoke the connection under Authorized Apps in Planning Center, or revoke its personal access token for a legacy connection.
 
 ## Reporting a vulnerability
 

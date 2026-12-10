@@ -113,14 +113,13 @@ For older plans without the structured leader field, ChurchBoard can use an item
 
 **The connection test fails**
 
-- Re-enter the Application ID and Secret without extra spaces.
-- Confirm the PAT has not been revoked.
-- Sign in as the PAT user and verify that it can open Services.
-- Confirm the ChurchBoard computer can reach `api.planningcenteronline.com`.
+- For OAuth, choose **Reconnect Planning Center** and approve access to Services. Allow pop-ups for ChurchBoard if the sign-in window does not open.
+- Verify that the connected account can open Planning Center Services and that the ChurchBoard computer can reach Planning Center.
+- For a legacy token connection, check whether the token was revoked and verify the Application ID and Secret.
 
 **A service type, team, position, or person is missing**
 
-- Confirm the PAT user has access to that service type and team.
+- Confirm the connected account has access to that service type and team.
 - Confirm the person is scheduled and not declined in the selected plan.
 - Save and test the Planning Center connection again to refresh catalogs.
 - Verify ChurchBoard is displaying the intended plan and service time.

@@ -119,7 +119,7 @@ Before enabling it:
 1. Connect ChurchBoard and ProPresenter to the same Planning Center organization.
 2. Select the same dated Planning Center plan in both applications.
 3. Use the linked Planning Center Service playlist in ProPresenter.
-4. Make sure the ChurchBoard PAT user has **Editor** access to control LIVE. Taking control from another controller can require **Administrator** access.
+4. Make sure the connected Planning Center account has **Editor** access to control LIVE. Taking control from another controller can require **Administrator** access.
 5. Resolve all ProPresenter playlist items to the correct Planning Center items.
 
 Then open the **ProPresenter → Services LIVE** module in **Setup & modules**:
@@ -171,6 +171,6 @@ Only one system or operator should be responsible for controlling Services LIVE 
 **Services LIVE does not advance**
 
 - Confirm LIVE automation is enabled and the presentation remains active longer than the configured stability delay.
-- Verify the ChurchBoard PAT user has Editor access to that service type.
+- Verify the connected Planning Center account has Editor access to that service type.
 - Check whether another operator controls LIVE; automatic take-control may be disabled or the user may lack permission.
 - Test with the exact same Planning Center plan in ChurchBoard and ProPresenter.

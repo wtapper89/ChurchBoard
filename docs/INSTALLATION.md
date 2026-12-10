@@ -6,13 +6,13 @@ ChurchBoard runs a small local web server and displays its interface in a browse
 
 | Platform | Installer |
 | --- | --- |
-| Windows 10 or 11 | **[Download for Windows (.exe)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Windows-x64-Setup.exe)** |
-| Apple silicon Mac — M1 or newer | **[Download for Apple silicon Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-macOS-arm64.dmg)** |
-| Intel Mac | **[Download for Intel Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-macOS-x86_64.dmg)** |
-| Ubuntu or Debian Linux | **[Download for Linux (.deb)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Linux-amd64.deb)** |
-| Other 64-bit Linux | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/latest/download/ChurchBoard-2.0.12-Linux-x86_64.tar.gz)** |
+| Windows 10 or 11 | **[Download for Windows (.exe)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Windows-x64-Setup.exe)** |
+| Apple silicon Mac — M1 or newer | **[Download for Apple silicon Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-arm64.dmg)** |
+| Intel Mac | **[Download for Intel Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-x86_64.dmg)** |
+| Ubuntu or Debian Linux | **[Download for Linux (.deb)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-amd64.deb)** |
+| Other 64-bit Linux | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-x86_64.tar.gz)** |
 
-[See every v2.0.12 download](https://github.com/wtapper89/ChurchBoard/releases/tag/v2.0.12)
+[See the latest release and all downloads](https://github.com/wtapper89/ChurchBoard/releases/latest)
 
 These links point to the official public ChurchBoard release. If you install from a private fork instead, sign in to a GitHub account with access and download that fork's release assets from its Releases page.
 
@@ -31,7 +31,7 @@ http://CHURCHBOARD-COMPUTER-IP:8040/display/main
 ## Windows 10 and 11
 
 1. Use the **Download for Windows** link above.
-2. Open `ChurchBoard-2.0.12-Windows-x64-Setup.exe`.
+2. Open the downloaded `ChurchBoard-*-Windows-x64-Setup.exe`.
 3. Run the installer. Leave **Start ChurchBoard automatically when I sign in** checked.
 4. When Windows Firewall asks, allow ChurchBoard on **Private networks** if displays on other production computers need to connect.
 5. ChurchBoard starts and opens its desktop control page.
@@ -50,7 +50,7 @@ Choose the package that matches the Mac:
 1. Use the matching **Download for Mac** link above and open the `.dmg`.
 2. Drag **ChurchBoard** onto the **Applications** shortcut in the disk-image window.
 3. Open the Applications folder.
-4. For this unsigned testing build, Control-click **ChurchBoard**, choose **Open**, and then choose **Open** in the confirmation window.
+4. Open **ChurchBoard** from Applications.
 5. ChurchBoard installs its current-user login service, starts the background server, and opens the desktop control page.
 
 ChurchBoard installs in `/Applications/ChurchBoard.app`. Its wooden board icon remains in the macOS menu bar while the app runs. Click it to open the desktop control page, Setup, any configured board, update ChurchBoard, or quit. Settings are in `~/.churchboard`, and logs are in `~/Library/Logs/ChurchBoard.log` and `ChurchBoard.error.log`.
@@ -59,13 +59,15 @@ Builds without Apple distribution credentials are ad-hoc signed, so the Control-
 
 To uninstall, download and run [`Uninstall ChurchBoard.command`](../installers/macos/Uninstall%20ChurchBoard.command). The uninstaller removes the app and login service but preserves `~/.churchboard`.
 
-## Debian, Ubuntu, and Raspberry Pi OS desktop
+## Debian and Ubuntu on x86-64
+
+For Raspberry Pi OS, use the [Raspberry Pi installer](#raspberry-pi-one-command-installer).
 
 1. Use the **Download for Linux (.deb)** link above.
 2. Install it:
 
    ```bash
-   sudo apt install ./ChurchBoard_<version>_<architecture>.deb
+   sudo apt install ./ChurchBoard-2.0.14-Linux-amd64.deb
    ```
 
 3. The system service starts immediately and at boot.
@@ -161,4 +163,4 @@ The background service does not continually open browser windows. On macOS and W
 
 ## Updating
 
-Open ChurchBoard from its macOS menu-bar icon or Windows system-tray icon, then choose **Check for Updates**. The desktop control page compares the installed version with the latest GitHub release and downloads the correct installer. During private testing, automatic checks require `CHURCHBOARD_GITHUB_TOKEN` to contain a GitHub token that can read the repository; without one, ChurchBoard provides a link to the signed-in GitHub release page. Once the repository is public, update checks and downloads work without authentication.
+Open ChurchBoard from its macOS menu-bar icon or Windows system-tray icon, then choose **Check for Updates**. The desktop control page compares the installed version with the latest GitHub release and downloads the correct installer. The public ChurchBoard release requires no GitHub sign-in. If you use a private fork, download updates from that fork’s Releases page with an authorized GitHub account.

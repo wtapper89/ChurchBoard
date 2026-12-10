@@ -70,7 +70,7 @@ Editors can also attach a link or upload a PDF, image, video, or document and as
 
 ChurchBoard can also use your existing Planning Center Services Media library. In Planning Center, create a media tag group such as `Documentation`, add tags such as `Audio`, `Lights`, or `Producer`, and apply those tags to the appropriate media. In **Producer → Checklists & resources → Planning Center tagged media**, map each scheduled position to a media tag. A person scheduled for that position then sees every media item carrying that tag. Selecting it opens an authenticated viewer inside ChurchBoard rather than redirecting to Planning Center or forcing a download. One media item can be tagged for several roles without being uploaded again, and Planning Center remains the source of truth for the file and title.
 
-The Personal Access Token user must be able to read Services Media and its tags. Prefer a dedicated ChurchBoard integration account with only the service-type and media permissions it needs. After changing tags in Planning Center, allow one runtime refresh or reopen the Producer workspace.
+The connected Planning Center account must be able to read Services Media and its tags. Prefer a dedicated ChurchBoard integration account with only the service-type and media permissions it needs. After changing tags in Planning Center, allow one runtime refresh or reopen the Producer workspace.
 
 ## Portable layouts and widget editing
 

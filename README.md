@@ -82,7 +82,7 @@ Not sure which Mac you have? Choose **Apple menu → About This Mac**. If it say
 
 **Raspberry Pi:** jump to the [one-command Raspberry Pi installer](#raspberry-pi).
 
-[View the latest downloads and release notes](https://github.com/wtapper89/ChurchBoard/releases/latest)
+[Browse all releases and downloads](https://github.com/wtapper89/ChurchBoard/releases)
 
 ### What's new in 2.0.14
 

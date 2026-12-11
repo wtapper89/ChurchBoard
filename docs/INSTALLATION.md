@@ -12,7 +12,7 @@ ChurchBoard runs a small local web server and displays its interface in a browse
 | Ubuntu or Debian Linux | **[Download for Linux (.deb)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-amd64.deb)** |
 | Other 64-bit Linux | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-x86_64.tar.gz)** |
 
-[See the latest release and all downloads](https://github.com/wtapper89/ChurchBoard/releases/latest)
+[Browse all releases and downloads](https://github.com/wtapper89/ChurchBoard/releases)
 
 These links point to the official public ChurchBoard release. If you install from a private fork instead, sign in to a GitHub account with access and download that fork's release assets from its Releases page.
 

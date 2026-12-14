@@ -34,16 +34,33 @@ jobs:
           git clone --depth 1 --branch "$LIVEKIT_VERSION" https://github.com/livekit/livekit.git "$RUNNER_TEMP/livekit"
           go -C "$RUNNER_TEMP/livekit" build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/livekit-server" ./cmd/server
           echo "CHURCHBOARD_LIVEKIT_SERVER_PATH=$RUNNER_TEMP/livekit-server" >> "$GITHUB_ENV"
+      - name: Install prebuilt Qt for Intel Mac
+        if: matrix.runner == 'macos-15-intel'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          modules: "qtmultimedia"
+          cache: true
       - name: Build embedded ProdMesh Remote RTA
         run: |
-          brew install qt cmake ninja
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            python3 -m pip install cmake ninja
+            qt_prefix="$QT_ROOT_DIR"
+            qt_plugins="$qt_prefix/plugins"
+            deployqt="$qt_prefix/bin/macdeployqt"
+          else
+            brew install qt cmake ninja
+            qt_prefix="$(brew --prefix qt)"
+            qt_plugins="$(brew --prefix qtbase)/share/qt/plugins"
+            deployqt="$(brew --prefix qtbase)/bin/macdeployqt"
+          fi
           git clone https://github.com/jbeale/prodmesh-rta.git "$RUNNER_TEMP/prodmesh-rta"
           git -C "$RUNNER_TEMP/prodmesh-rta" checkout "$PRODMESH_RTA_REF"
-          cmake -S "$RUNNER_TEMP/prodmesh-rta" -B "$RUNNER_TEMP/prodmesh-rta/build" -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" -DCMAKE_BUILD_TYPE=Release
+          cmake -S "$RUNNER_TEMP/prodmesh-rta" -B "$RUNNER_TEMP/prodmesh-rta/build" -G Ninja -DCMAKE_PREFIX_PATH="$qt_prefix" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/prodmesh-rta/build"
-          "$(brew --prefix qtbase)/bin/macdeployqt" "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app" -no-plugins
+          "$deployqt" "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app" -no-plugins
           mkdir -p "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app/Contents/PlugIns/platforms"
-          cp "$(brew --prefix qtbase)/share/qt/plugins/platforms/libqcocoa.dylib" "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app/Contents/PlugIns/platforms/"
+          cp "$qt_plugins/platforms/libqcocoa.dylib" "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app/Contents/PlugIns/platforms/"
           xattr -cr "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app"
           codesign --force --deep --sign - "$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app"
           echo "CHURCHBOARD_PRODMESH_RTA_BUNDLE=$RUNNER_TEMP/prodmesh-rta/build/ProdMeshRemoteRTA.app" >> "$GITHUB_ENV"

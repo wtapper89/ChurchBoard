@@ -92,16 +92,56 @@ def show_dashboard_window(url: str, monitor: int) -> None:
     from AppKit import NSApplication, NSBackingStoreBuffered, NSScreen, NSWindow
     from AppKit import NSWindowStyleMaskClosable, NSWindowStyleMaskMiniaturizable
     from AppKit import NSWindowStyleMaskResizable, NSWindowStyleMaskTitled
-    from Foundation import NSURL, NSURLRequest, NSObject
-    from WebKit import WKWebView
+    from AppKit import NSTextField, NSViewWidthSizable, NSViewHeightSizable
+    from Foundation import NSURL, NSURLRequest, NSObject, NSTimer
+    from WebKit import WKWebView, WKWebViewConfiguration, WKWebsiteDataStore
 
     class DashboardDelegate(NSObject):
         def applicationShouldTerminateAfterLastWindowClosed_(self, _application):
             return True
 
+        def webView_didFinishNavigation_(self, webview, navigation):
+            if self.timer is not None:
+                self.timer.invalidate()
+                self.timer = None
+            status.setHidden_(True)
+            if not self.opened:
+                self.opened = True
+                window.toggleFullScreen_(None)
+
+        def retryDashboard_(self, timer):
+            if view.isLoading():
+                view.stopLoading()
+                status.setStringValue_("Waiting for ChurchBoard. Retrying…")
+            self.timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                10.0, self, "retryDashboard:", None, False
+            )
+            view.loadRequest_(request)
+
+        def webView_didFailProvisionalNavigation_withError_(self, webview, navigation, error):
+            if error.code() != -999:  # WebKit cancelled a superseded request.
+                schedule_retry(error.localizedDescription())
+
+        def webView_didFailNavigation_withError_(self, webview, navigation, error):
+            self.webView_didFailProvisionalNavigation_withError_(webview, navigation, error)
+
+        def webViewWebContentProcessDidTerminate_(self, webview):
+            schedule_retry("The dashboard renderer stopped.")
+
+    def schedule_retry(reason):
+        if delegate.timer is not None:
+            delegate.timer.invalidate()
+        status.setStringValue_(f"{reason} Retrying ChurchBoard in 3 seconds…")
+        status.setHidden_(False)
+        delegate.timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            3.0, delegate, "retryDashboard:", None, False
+        )
+
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(0)
     delegate = DashboardDelegate.alloc().init()
+    delegate.opened = False
+    delegate.timer = None
     app.setDelegate_(delegate)
     # Cocoa lists the primary display first. Sort the rest by arrangement.
     screens = list(NSScreen.screens())
@@ -117,10 +157,18 @@ def show_dashboard_window(url: str, monitor: int) -> None:
     window.setFrame_display_(screen.visibleFrame(), True)
     window.setTitle_("ChurchBoard")
     window.setCollectionBehavior_(NSWindowCollectionBehaviorFullScreenPrimary)
-    view = WKWebView.alloc().initWithFrame_(window.contentView().bounds())
-    window.setContentView_(view)
-    view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(url)))
+    content = window.contentView()
+    status = NSTextField.wrappingLabelWithString_("Loading ChurchBoard…")
+    status.setFrame_(((24, 24), (content.bounds().size.width - 48, 100)))
+    configuration = WKWebViewConfiguration.alloc().init()
+    configuration.setWebsiteDataStore_(WKWebsiteDataStore.nonPersistentDataStore())
+    view = WKWebView.alloc().initWithFrame_configuration_(content.bounds(), configuration)
+    view.setAutoresizingMask_(NSViewWidthSizable | NSViewHeightSizable)
+    view.setNavigationDelegate_(delegate)
+    content.addSubview_(view)
+    content.addSubview_(status)
+    request = NSURLRequest.requestWithURL_(NSURL.URLWithString_(url))
     window.makeKeyAndOrderFront_(None)
     app.activateIgnoringOtherApps_(True)
-    window.toggleFullScreen_(None)
+    delegate.performSelector_withObject_afterDelay_("retryDashboard:", None, 0.0)
     app.run()

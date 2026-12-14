@@ -6,11 +6,11 @@ ChurchBoard runs a small local web server and displays its interface in a browse
 
 | Platform | Installer |
 | --- | --- |
-| Windows 10 or 11 | **[Download for Windows (.exe)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Windows-x64-Setup.exe)** |
-| Apple silicon Mac — M1 or newer | **[Download for Apple silicon Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-arm64.dmg)** |
-| Intel Mac | **[Download for Intel Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-macOS-x86_64.dmg)** |
-| Ubuntu or Debian Linux | **[Download for Linux (.deb)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-amd64.deb)** |
-| Other 64-bit Linux | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.14/ChurchBoard-2.0.14-Linux-x86_64.tar.gz)** |
+| Windows 10 or 11 | **[Download for Windows (.exe)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.15/ChurchBoard-2.0.15-Windows-x64-Setup.exe)** |
+| Apple silicon Mac — M1 or newer | **[Download for Apple silicon Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.15/ChurchBoard-2.0.15-macOS-arm64.dmg)** |
+| Intel Mac | **[Download for Intel Mac (.dmg)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.15/ChurchBoard-2.0.15-macOS-x86_64.dmg)** |
+| Ubuntu or Debian Linux | **[Download for Linux (.deb)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.15/ChurchBoard-2.0.15-Linux-amd64.deb)** |
+| Other 64-bit Linux | **[Download the portable Linux package (.tar.gz)](https://github.com/wtapper89/ChurchBoard/releases/download/v2.0.15/ChurchBoard-2.0.15-Linux-x86_64.tar.gz)** |
 
 [Browse all releases and downloads](https://github.com/wtapper89/ChurchBoard/releases)
 
@@ -67,7 +67,7 @@ For Raspberry Pi OS, use the [Raspberry Pi installer](#raspberry-pi-one-command-
 2. Install it:
 
    ```bash
-   sudo apt install ./ChurchBoard-2.0.14-Linux-amd64.deb
+   sudo apt install ./ChurchBoard-2.0.15-Linux-amd64.deb
    ```
 
 3. The system service starts immediately and at boot.

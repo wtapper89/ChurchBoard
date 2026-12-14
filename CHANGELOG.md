@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.15
+
+- Fix a blank Mac startup window by waiting for the dashboard to load before entering fullscreen. Show loading status and retry failed or stalled requests automatically.
+
 ## 2.0.14
 
 - Replace the outdated personal access token instructions in the Planning Center Services module dialog with the shared OAuth setup steps. Fix **Read setup instructions** to open the current guide.

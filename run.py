@@ -292,7 +292,7 @@ if __name__ == "__main__":
         open_churchboard_when_ready(arguments.page)
         raise SystemExit(0)
     if not arguments.background:
-        threading.Timer(1.25, open_churchboard, args=(arguments.page,)).start()
+        threading.Timer(1.25, open_churchboard_when_ready, args=(arguments.page,)).start()
     if sys.platform in {"darwin", "win32"} and not arguments.no_tray:
         run_with_desktop_tray()
     else:

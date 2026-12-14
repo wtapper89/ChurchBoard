@@ -84,6 +84,7 @@ HTTPS_INSTALLER="$PACKAGE_STAGE/Enable HTTPS.command"
 /bin/chmod +x "$HTTPS_INSTALLER"
 
 .build-venv/bin/dmgbuild \
+  --detach-retries 8 \
   -s "$PROJECT_DIR/packaging/dmg-settings.py" \
   -D "app=$STAGED_APP" \
   -D "background=$PROJECT_DIR/packaging/assets/dmg-background.png" \

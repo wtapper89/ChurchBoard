@@ -38,6 +38,7 @@ jobs:
         if: matrix.runner == 'macos-15-intel'
         uses: jurplel/install-qt-action@v4
         with:
+          setup-python: false
           version: "6.8.3"
           modules: "qtmultimedia"
           cache: true

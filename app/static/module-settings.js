@@ -63,7 +63,7 @@ function renderCoreSettings(){
       <p class="hint">Used on photo cards for unassigned positions. PNG, JPEG, or WebP up to 1 MB.</p>
       <div data-placeholder-preview></div>
     </fieldset>
-    <fieldset><legend>Mac startup display</legend>
+    <fieldset><legend>Startup display (Mac and Windows)</legend>
       ${toggle("Open a board fullscreen at launch","server.mac_startup_enabled")}
       ${selectField("Board to open","server.mac_startup_board",[["","Desktop controls"],...startupBoards.map(board=>[board.slug,board.name])])}
       ${field("Monitor","server.mac_startup_monitor",{type:"number",min:1,fallback:1,hint:"1 is the primary display. Other displays are numbered from left to right."})}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.16
+
+- Open a board fullscreen on a chosen Windows display using the same startup settings as Mac. Existing selections carry over. The option defaults to off and also applies when ChurchBoard starts at Windows sign-in.
+- Request a minimized window when starting the embedded ProdMesh audio engine automatically on Windows.
+
 ## 2.0.15
 
 - Fix a blank Mac startup window by waiting for the dashboard to load before entering fullscreen. Show loading status and retry failed or stalled requests automatically.

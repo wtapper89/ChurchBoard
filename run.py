@@ -53,7 +53,7 @@ def open_churchboard(page: str) -> None:
     config = load_config()
     path = "/" + str(page or "admin").lstrip("/")
     base = f"{config.scheme}://127.0.0.1:{config.port}"
-    if sys.platform == "darwin" and getattr(sys, "frozen", False) and page == "desktop":
+    if sys.platform in {"darwin", "win32"} and getattr(sys, "frozen", False) and page in {"desktop", "background"}:
         try:
             data = json.loads(config.data_file.read_text())
             settings = data["settings"].get("server") or {}
@@ -61,11 +61,20 @@ def open_churchboard(page: str) -> None:
             if settings.get("mac_startup_enabled") is True and slug and any(board.get("slug") == slug for board in data.get("dashboards", [])):
                 from urllib.parse import quote
                 display = int(settings.get("mac_startup_monitor") or 1)
-                subprocess.Popen([sys.executable, "--dashboard-window", f"{base}/display/{quote(slug, safe='')}", str(display)], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+                url = f"{base}/display/{quote(slug, safe='')}"
+                if sys.platform == "win32":
+                    from app.windows_display import open_board
+                    try:
+                        open_board(url, display, config.data_file.parent)
+                    except OSError:
+                        webbrowser.open(url)
+                else:
+                    subprocess.Popen([sys.executable, "--dashboard-window", url, str(display)], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
                 return
         except (OSError, TypeError, ValueError, KeyError):
             pass
-    webbrowser.open(base + path)
+    if page != "background":
+        webbrowser.open(base + path)
 
 
 def _local_urlopen(url: str, timeout: float):
@@ -291,8 +300,9 @@ if __name__ == "__main__":
     if not arguments.background and install_and_start_launch_agent():
         open_churchboard_when_ready(arguments.page)
         raise SystemExit(0)
-    if not arguments.background:
-        threading.Timer(1.25, open_churchboard_when_ready, args=(arguments.page,)).start()
+    if not arguments.background or sys.platform == "win32":
+        page = "background" if arguments.background else arguments.page
+        threading.Timer(1.25, open_churchboard_when_ready, args=(page,)).start()
     if sys.platform in {"darwin", "win32"} and not arguments.no_tray:
         run_with_desktop_tray()
     else:

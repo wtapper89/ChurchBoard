@@ -281,7 +281,7 @@ class RuntimeService:
         host_clock = time.monotonic()
         if force or host_clock - self._last_refresh["prodmesh_host"] >= 1.0:
             self._last_refresh["prodmesh_host"] = host_clock
-            await asyncio.to_thread(self.prodmesh_host.configure, config.get("prodmesh_rta", {}))
+            await asyncio.to_thread(self.prodmesh_host.configure, config.get("prodmesh_rta", {}), minimized=True)
         osm_settings = config.get("open_sound_meter", {})
         if osm_settings.get("enabled"):
             try:

@@ -69,7 +69,7 @@ class HostedProdMeshRTA:
     def embedded(settings: dict[str, Any]) -> bool:
         return bool(settings.get("enabled") and str(settings.get("mode") or "embedded") == "embedded")
 
-    def configure(self, settings: dict[str, Any]) -> None:
+    def configure(self, settings: dict[str, Any], *, minimized: bool = False) -> None:
         key = (self.embedded(settings), int(settings.get("port") or 8517))
         with self._lock:
             if key == self._key and self.running:
@@ -77,13 +77,13 @@ class HostedProdMeshRTA:
             self.stop()
             self._key = key
             if key[0]:
-                self.start(key[1])
+                self.start(key[1], minimized=minimized)
 
     @property
     def running(self) -> bool:
         return bool(self._process is not None and self._process.poll() is None)
 
-    def start(self, port: int) -> None:
+    def start(self, port: int, *, minimized: bool = False) -> None:
         executable = self.executable()
         if executable is None:
             self._error = "This ChurchBoard build does not contain the embedded ProdMesh RTA engine"
@@ -91,6 +91,11 @@ class HostedProdMeshRTA:
         options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         if sys.platform == "win32":
             options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if minimized:
+                startup = subprocess.STARTUPINFO()
+                startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+                options["startupinfo"] = startup
         environment = os.environ.copy()
         plugin_directory = executable.parent / "plugins"
         if plugin_directory.is_dir():

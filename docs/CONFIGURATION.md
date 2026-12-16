@@ -214,6 +214,6 @@ Substitute the ChurchBoard computer's IP address on other production-network dev
 
 ![WYSIWYG dashboard editor](screenshots/dashboard-editor.jpg)
 
-### Mac startup display
+### Startup display (Mac and Windows)
 
-In Core Settings, turn on **Open a board fullscreen at launch** under **Mac startup display**, then choose a board and monitor. This setting defaults to off and remembers your selections when switched off. Opening the Mac app with the setting enabled opens the board in native fullscreen on that display. Monitor 1 is the primary display. Additional displays are numbered left to right in the macOS display arrangement. If a monitor is disconnected, the board opens on the primary display. If the board requires sign-in, sign in from the board window.
+In Core Settings, turn on **Open a board fullscreen at launch** under **Startup display (Mac and Windows)**, then choose a board and monitor. This setting defaults to off and remembers your selections when switched off. The Mac app uses native fullscreen. Windows uses a separate Edge or Chrome profile for fullscreen. If neither browser is installed, the board opens in your default browser without display placement. To open the board at Windows sign-in, also enable the installer’s startup option. Monitor 1 is the primary display. Additional displays are numbered left to right in the system display arrangement. If a monitor is disconnected, the board opens on the primary display. If the board requires sign-in, sign in from the board window.
